@@ -29,7 +29,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <label>Диаметр, мм<select name="diameter"></select></label>
       <label>SDR<select name="sdr"></select></label>
       <label>Количество, шт.<input name="count" type="number" min="1" step="1" value="25"></label>
-      <label>Общий метраж, м<input name="metres" type="number" min="0" step="any" value="300"></label>
+      <label>Общий метраж, м<input name="metres" type="number" min="0" step="12" value="300"></label>
       <label>Длина отрезка, м<input name="cutLength" type="number" min="0.001" step="any" value="12"></label>
       <label>Цвет трубы<select name="pipeColor"></select></label>
       <span class="pipe-overflow" data-main-overflow role="status"></span>
@@ -112,7 +112,19 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       }
       draw();
     }
+    function commitMetres() {
+      const length = cutLength.valueAsNumber;
+      const count = quantity.valueAsNumber;
+      if (!Number.isFinite(length) || length < 0.001) return;
+      totalMetres.step = String(length);
+      if (Number.isSafeInteger(count) && count >= 0 && Number.isFinite(count * length)) {
+        totalMetres.value = Number((count * length).toPrecision(15));
+        draw();
+      }
+    }
     for (const field of [totalMetres,cutLength,quantity]) field.addEventListener('input',syncQuantity);
+    totalMetres.addEventListener('change',commitMetres);
+    cutLength.addEventListener('change',commitMetres);
   }
   const stakes = root.querySelector('[name=stakes]');
   const stakeHeightField = root.querySelector('[name=stakeHeight]');
@@ -164,7 +176,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     row.innerHTML = `<span class="pipe-group-color" aria-hidden="true"><i class="group-key" style="background:${row.dataset.color}"></i></span><label>Диаметр, мм<select data-diameter aria-label="Диаметр позиции ${groupId + 1}, мм"></select></label>
       <label>SDR<select data-sdr aria-label="SDR позиции ${groupId + 1}"></select></label>
       <label>Количество, шт.<input type="number" min="1" step="1" value="1" data-count aria-label="Количество позиции ${groupId + 1}, шт."></label>
-      <label>Общий метраж, м<input type="number" min="0" step="any" value="12" data-metres aria-label="Общий метраж позиции ${groupId + 1}, м"></label>
+      <label>Общий метраж, м<input type="number" min="0" step="12" value="12" data-metres aria-label="Общий метраж позиции ${groupId + 1}, м"></label>
       <label>Длина отрезка, м<input type="number" min="0.001" step="any" value="12" data-length aria-label="Длина отрезка позиции ${groupId + 1}, м"></label>
       <label>Цвет трубы<select data-color aria-label="Цвет позиции ${groupId + 1}"></select></label>
       <button type="button" aria-label="Удалить позицию ${groupId + 1}">Удалить</button>
