@@ -32,6 +32,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <label>Общий метраж, м<input name="metres" type="number" min="0" step="any" value="300"></label>
       <label>Длина отрезка, м<input name="cutLength" type="number" min="0.001" step="any" value="12"></label>
       <label>Цвет трубы<select name="pipeColor"></select></label>
+      <span class="pipe-overflow" data-main-overflow role="status"></span>
     </div>
     <div class="pipe-group-list"></div>
     <label class="extra-color" hidden>Цвет дополнительного ряда<select name="extraColor"></select></label>
@@ -76,6 +77,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   #pipe-load .results { display:flex; flex-wrap:wrap; gap:9px 30px; border-top:1px solid #ddd; padding:13px 22px; font-variant-numeric:tabular-nums }
   #pipe-load .results span { display:grid; gap:3px }
   #pipe-load .extra-row { flex:1 0 100%; color:#aa1c22; }
+  #pipe-load .pipe-overflow:not(:empty) { display:inline-block; align-self:end; padding:7px 9px; background:#fff1f1; border-left:3px solid #aa1c22; color:#aa1c22; font-size:13px; font-weight:600 }
+  #pipe-load .pipe-overflow:empty { display:none }
   #pipe-load .overload { flex:1 0 100%; color:#aa1c22; background:#fff1f1; border-left:3px solid #aa1c22; padding:9px 11px; box-sizing:border-box }
   #pipe-load small { color:#555 }
   @media(max-width:600px) { #pipe-load .views {grid-template-columns:1fr} #pipe-load section + section {border-left:0;border-top:1px solid #ddd} }
@@ -164,7 +167,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <label>Общий метраж, м<input type="number" min="0" step="any" value="12" data-metres aria-label="Общий метраж позиции ${groupId + 1}, м"></label>
       <label>Длина отрезка, м<input type="number" min="0.001" step="any" value="12" data-length aria-label="Длина отрезка позиции ${groupId + 1}, м"></label>
       <label>Цвет трубы<select data-color aria-label="Цвет позиции ${groupId + 1}"></select></label>
-      <button type="button" aria-label="Удалить позицию ${groupId + 1}">Удалить</button>`;
+      <button type="button" aria-label="Удалить позицию ${groupId + 1}">Удалить</button>
+      <span class="pipe-overflow" data-overflow role="status"></span>`;
     setOptions(row.querySelector('[data-diameter]'), diameters, 110);
     setOptions(row.querySelector('[data-sdr]'), ratios, 17);
     setColorOptions(row.querySelector('[data-color]'), row.dataset.color);
@@ -402,7 +406,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     }
     mainColorKey.style.background = mainColor.value;
     extraColor.closest('label').hidden = extraCount === 0;
-    const groups = [{diameter,sdr,requested:quantityRequested,loaded:0,color:mainColor.value,length:cutLength.valueAsNumber}];
+    const groups = [{diameter,sdr,requested:quantityRequested,loaded:0,color:mainColor.value,
+      length:cutLength.valueAsNumber,notice:root.querySelector('[data-main-overflow]')}];
     for (const row of groupList.children) {
       const color = row.querySelector('[data-color]').value;
       row.querySelector('.group-key').style.background = color;
@@ -412,6 +417,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         requested:readCount(row.querySelector('[data-count]')),
         loaded:0,
         length:row.querySelector('[data-length]').valueAsNumber,
+        notice:row.querySelector('[data-overflow]'),
         color
       });
     }
@@ -419,6 +425,15 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const load = mixed ? arrangement.placed : pipes.map(([x,y], index) => ({
       x,y,radius:diameter/2,ratio:innerRatio,color:index >= baseDrawn ? extraColor.value : mainColor.value
     }));
+    if (!mixed) groups[0].loaded = load.length;
+    for (const group of groups) {
+      const excess = group.requested - group.loaded;
+      const metres = Number.isFinite(group.length) && group.length >= 0.001
+        ? ' · ' + formatMetres(excess * group.length) + ' м' : '';
+      const label = arrangement?.previewLimited ? 'Вне схемы' : 'Не входит';
+      const notice = excess > 0 ? `${label}: ${number(excess)} шт.${metres}` : '';
+      if (group.notice.textContent !== notice) group.notice.textContent = notice;
+    }
     const height = load.reduce((top,pipe) => Math.max(top,pipe.y + pipe.radius),0);
     views.forEach((svg, index) => {
       const angled = index === 1;
