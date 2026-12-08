@@ -407,7 +407,12 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
           const normal = Math.hypot(rx*slope,ry*run);
           const dx = rx*rx*slope/normal;
           const dy = ry*ry*run/normal;
-          shapes += polygon([[a-dx,b-dy],[c-dx,d-dy],[c+dx,d+dy],[a+dx,b+dy]], i % 2 ? '#a1a1a1' : '#bdbdbd');
+          const tone = i % 2 ? '#aaa' : '#c4c4c4';
+          // The sides touch both projected end ellipses at their tangents.
+          shapes += `<path d="M${a-dx},${b-dy} L${c-dx},${d-dy}
+            A${rx},${ry} 0 0 1 ${c+dx},${d+dy}
+            L${a+dx},${b+dy} A${rx},${ry} 0 0 1 ${a-dx},${b-dy} Z"
+            fill="${tone}" stroke="#303030" stroke-width=".8" stroke-linejoin="round"/>`;
           if (ry > 3) {
             shapes += `<path d="M${a-dx*.75},${b-dy*.75}L${c-dx*.75},${d-dy*.75}" stroke="white" stroke-opacity=".42"/>`;
           }
