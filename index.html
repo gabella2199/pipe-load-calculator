@@ -21,6 +21,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     <label>Платформа<select name="vehicle"><option value="flat">Длинномер</option><option value="box">Фура</option></select></label>
     <label>Диаметр, мм<select name="diameter"></select></label>
     <label>SDR<select name="sdr"></select></label>
+    <label>Общий метраж, м<input name="metres" type="number" min="0" step="any" value="300"></label>
+    <label>Длина отрезка, м<input name="cutLength" type="number" min="0.001" step="any" value="12"></label>
     <label>Партия, шт.<input name="count" type="number" min="1" step="1" value="25"></label>
     <label class="stake"><input name="stakes" type="checkbox" checked> Коники</label>
   </div>
@@ -61,6 +63,29 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   const cargo = root.querySelector('[name=cargo]');
   const vehicle = root.querySelector('[name=vehicle]');
   const quantity = root.querySelector('[name=count]');
+  const totalMetres = root.querySelector('[name=metres]');
+  const cutLength = root.querySelector('[name=cutLength]');
+  const formatMetres = value => new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 6}).format(value);
+  let quantitySource = 'metres';
+
+  function syncQuantity(event) {
+    if (event.target === quantity) quantitySource = 'count';
+    if (event.target === totalMetres) quantitySource = 'metres';
+    const length = cutLength.valueAsNumber;
+    if (!Number.isFinite(length) || length < 0.001) return;
+    if (quantitySource === 'metres') {
+      const total = totalMetres.valueAsNumber;
+      const ratio = total / length;
+      const adjusted = Math.abs(ratio - Math.round(ratio)) <= Number.EPSILON * Math.abs(ratio) * 4
+        ? Math.round(ratio) : Math.ceil(ratio);
+      quantity.value = total >= 0 && Number.isSafeInteger(adjusted) ? adjusted : '';
+    } else {
+      const count = quantity.valueAsNumber;
+      const total = count * length;
+      totalMetres.value = count >= 0 && Number.isFinite(total) ? Number(total.toPrecision(15)) : '';
+    }
+    draw();
+  }
   const stakes = root.querySelector('[name=stakes]');
   const views = root.querySelectorAll('svg');
   const results = root.querySelector('.results');
@@ -177,7 +202,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     sdrField.closest('label').hidden = coils;
     root.querySelector('.coil-vehicle').hidden = !coils;
     vehicle.closest('label').hidden = coils;
-    quantity.closest('label').hidden = coils;
+    for (const field of [quantity,totalMetres,cutLength]) field.closest('label').hidden = coils;
     if (coils) {
       stakes.closest('label').hidden = true;
       drawCoils();
@@ -225,7 +250,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       const scale = angled ? .048 : .061;
       const sx = angled ? .048 : scale;
       const base = angled ? 194 : 183;
-      const origin = angled ? 24 : (370 - width * sx) / 2;
+      const origin = angled ? 48 : (370 - width * sx) / 2;
       const run = 150;
       const slope = 55;
       const project = (x,y,z=0) => [origin + x*sx + z*(angled?run:0), base - y*scale - z*(angled?slope:0)];
@@ -299,14 +324,15 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         const [edgeX, top] = project(0, stakeHeight);
         const [, floor] = project(0, 0);
         const dimensionX = edgeX - 15;
-        const labelX = angled ? 8 : 14;
-        const labelY = angled ? top - 12 : 25;
+        const labelX = dimensionX - 10;
+        const middle = (top + floor) / 2;
         const metres = (stakeHeight / 1000).toLocaleString('ru-RU', {minimumFractionDigits:2});
         shapes += line([dimensionX,top],[dimensionX,floor]);
-        shapes += line([dimensionX-4,top],[edgeX-4,top]);
-        shapes += line([dimensionX-4,floor],[edgeX-4,floor]);
-        shapes += `<rect x="${labelX-3}" y="${labelY-13}" width="111" height="18" rx="3" fill="white"/>
-          <text x="${labelX}" y="${labelY}" font-size="13" font-weight="600" fill="#232323">Коники · ${metres} м</text>`;
+        shapes += line([dimensionX-5,top],[edgeX-4,top]);
+        shapes += line([dimensionX-5,floor],[edgeX-4,floor]);
+        shapes += `<path d="M${dimensionX-3.5},${top+7}L${dimensionX},${top}L${dimensionX+3.5},${top+7}
+          M${dimensionX-3.5},${floor-7}L${dimensionX},${floor}L${dimensionX+3.5},${floor-7}" fill="none" stroke="#333"/>
+          <text x="${labelX}" y="${middle}" text-anchor="middle" transform="rotate(-90 ${labelX} ${middle})" font-size="13" font-weight="600" fill="#232323">Коники · ${metres} м</text>`;
       }
       svg.innerHTML = shapes;
       svg.setAttribute('aria-label', angled ? 'Объёмная схема загрузки сзади-сбоку' : 'Поперечное сечение загрузки');
@@ -318,8 +344,14 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       : 'Партия превышает расчётный лимит укладки.';
     const status = !rows.length ? '—' : box ? `Запас по высоте ${number(-difference)} мм` :
       difference > 0 ? `Выше борта на ${number(difference)} мм` : `До кромки борта ${number(-difference)} мм`;
+    const length = cutLength.valueAsNumber;
+    const totalForCuts = quantityRequested * length;
+    const requestedMetres = totalMetres.valueAsNumber;
+    const extraMetres = totalForCuts - requestedMetres;
+    const metreNote = Number.isFinite(totalForCuts) && length >= 0.001
+      ? `<span><small>Метраж полных отрезков${extraMetres > 0.000001 ? ' · запас ' + formatMetres(extraMetres) + ' м' : ''}</small><strong>${formatMetres(totalForCuts)} м</strong></span>` : '';
     results.innerHTML =
-      `<span><small>На схеме</small><strong>${number(pipes.length)} из ${number(quantityRequested)} шт.</strong></span>
+      `${metreNote}<span><small>На схеме</small><strong>${number(pipes.length)} из ${number(quantityRequested)} шт.</strong></span>
        <span><small>${rows.length > 12 ? 'Ярусов' : 'Труб по рядам снизу'}</small><strong>${rows.length > 12 ? number(rows.length) : rows.join(' + ') || '—'}</strong></span>
        <span><small>Штабель без подкладок</small><strong>${number(height)} мм</strong></span>
        ${box ? `<span><small>${norm ? 'Норма из PDF' : 'Нормы для диаметра в PDF нет'}</small><strong>${norm ? number(norm[0])+' шт.' : 'Расчёт по геометрии'}</strong></span>` : ''}
@@ -327,6 +359,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
          <span><small>Выступ над кониками · допустимо до ½ Ø</small><strong>${new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(Math.max(0,height-stakeHeight))} / ${(diameter/2).toLocaleString('ru-RU')} мм</strong></span>` : `<span><small>Борт 600 мм</small><strong>${status}</strong></span>`}
        ${excess > 0 ? `<strong class="overload" role="alert">${limitReason} Лишних труб: ${number(excess)} шт.</strong>` : ''}`;
   }
+  for (const field of [totalMetres,cutLength,quantity]) field.addEventListener('input',syncQuantity);
   root.addEventListener('change', draw);
   draw();
 })();
