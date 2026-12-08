@@ -306,14 +306,14 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <label>Общий метраж, м<input type="number" min="0" step="12" value="12" data-metres aria-label="Общий метраж позиции ${groupId + 1}, м"></label>
       <label>Длина отрезка, м<input type="number" min="0.001" step="any" value="12" data-length aria-label="Длина отрезка позиции ${groupId + 1}, м"></label>
       <div class="color-field">Цвет трубы<select data-color aria-label="Цвет позиции ${groupId + 1}" hidden></select></div>
-      <button type="button" aria-label="Удалить позицию ${groupId + 1}">Удалить</button>
+      <button type="button" data-remove-pipe aria-label="Удалить позицию ${groupId + 1}">Удалить</button>
       <label hidden>Масса 1 м, кг<input data-mass type="number" min="0.001" step="any" placeholder="По паспорту" aria-label="Масса одного метра позиции ${groupId + 1}, кг"></label>
       <span class="position-mass" data-position-mass></span>
       <span class="pipe-overflow" data-overflow role="status"></span>`;
     setOptions(row.querySelector('[data-diameter]'), diameters, 110);
     setOptions(row.querySelector('[data-sdr]'), ratios, 17);
     setColorOptions(row.querySelector('[data-color]'), row.dataset.color);
-    row.querySelector('button').addEventListener('click', () => { row.remove(); draw(); });
+    row.querySelector('[data-remove-pipe]').addEventListener('click', () => { row.remove(); draw(); });
     bindQuantity(row.querySelector('[data-count]'), row.querySelector('[data-metres]'), row.querySelector('[data-length]'));
     row.querySelector('[data-mass]').addEventListener('input',draw);
     groupList.append(row);
