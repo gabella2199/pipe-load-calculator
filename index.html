@@ -340,6 +340,22 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   const line = (a,b,dash = '') => `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#484848" stroke-dasharray="${dash}"/>`;
   const circle = ([x,y],rx,ry,fill) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${fill}" stroke="#272727"/>`;
 
+  function rearWheels(project,width) {
+    const [left, floor] = project(width*.16,0);
+    const [right] = project(width*.84,0);
+    let wheels = `<g aria-hidden="true" stroke="#272727">
+      <rect x="${left}" y="${floor+14}" width="${right-left}" height="5" rx="1.5" fill="#777"/>
+      <rect x="${(left+right)/2-7}" y="${floor+12}" width="14" height="9" rx="2" fill="#969696"/>`;
+    for (const center of [left,right]) {
+      for (const offset of [-9,1]) {
+        const x = center + offset;
+        wheels += `<rect x="${x}" y="${floor+5}" width="8" height="25" rx="2.5" fill="#282828"/>
+          <path d="M${x+2.5},${floor+10}V${floor+25}" fill="none" stroke="#626262" stroke-linecap="round"/>`;
+      }
+    }
+    return wheels + '</g>';
+  }
+
   function drawCoils() {
     const across = 4;
     const rows = 5;
@@ -356,7 +372,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         ? (x,y,z=0) => [31 + x*.051 + z*.013, 220 - y*.026 - z*.0091]
         : (x,y) => [60 + x*.102, 203 - y*.061];
       const back = (x,y) => project(x,y,bodyLength);
-      let shapes = '';
+      let shapes = angled ? '' : rearWheels(project,bodyWidth);
       if (angled) {
         shapes += polygon([project(0,0),project(bodyWidth,0),back(bodyWidth,0),back(0,0)], '#ddd');
         shapes += polygon([project(bodyWidth,0),project(bodyWidth,-160),back(bodyWidth,-160),back(bodyWidth,0)], '#737373');
@@ -553,7 +569,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       const wallShown = wall;
       const face = (x,y,w,h,z=0,fill='#515151') => polygon([project(x,y,z),project(x+w,y,z),project(x+w,y+h,z),project(x,y+h,z)],fill);
       const platform = '#d6d6d6';
-      let shapes = '';
+      let shapes = box && !angled ? rearWheels(project,width) : '';
       if (angled) {
         shapes += polygon([project(0,0),project(width,0),project(width,0,1),project(0,0,1)], '#eee');
         shapes += polygon([project(width,0),project(width,0,1),project(width,-140,1),project(width,-140)], '#a8a8a8');
