@@ -85,25 +85,27 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   const totalMetres = root.querySelector('[name=metres]');
   const cutLength = root.querySelector('[name=cutLength]');
   const formatMetres = value => new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 6}).format(value);
-  let quantitySource = 'metres';
-
-  function syncQuantity(event) {
-    if (event.target === quantity) quantitySource = 'count';
-    if (event.target === totalMetres) quantitySource = 'metres';
-    const length = cutLength.valueAsNumber;
-    if (!Number.isFinite(length) || length < 0.001) return;
-    if (quantitySource === 'metres') {
-      const total = totalMetres.valueAsNumber;
-      const ratio = total / length;
-      const adjusted = Math.abs(ratio - Math.round(ratio)) <= Number.EPSILON * Math.abs(ratio) * 4
-        ? Math.round(ratio) : Math.ceil(ratio);
-      quantity.value = total >= 0 && Number.isSafeInteger(adjusted) ? adjusted : '';
-    } else {
-      const count = quantity.valueAsNumber;
-      const total = count * length;
-      totalMetres.value = count >= 0 && Number.isFinite(total) ? Number(total.toPrecision(15)) : '';
+  function bindQuantity(quantity,totalMetres,cutLength) {
+    let quantitySource = 'metres';
+    function syncQuantity(event) {
+      if (event.target === quantity) quantitySource = 'count';
+      if (event.target === totalMetres) quantitySource = 'metres';
+      const length = cutLength.valueAsNumber;
+      if (!Number.isFinite(length) || length < 0.001) return;
+      if (quantitySource === 'metres') {
+        const total = totalMetres.valueAsNumber;
+        const ratio = total / length;
+        const adjusted = Math.abs(ratio - Math.round(ratio)) <= Number.EPSILON * Math.abs(ratio) * 4
+          ? Math.round(ratio) : Math.ceil(ratio);
+        quantity.value = total >= 0 && Number.isSafeInteger(adjusted) ? adjusted : '';
+      } else {
+        const count = quantity.valueAsNumber;
+        const total = count * length;
+        totalMetres.value = count >= 0 && Number.isFinite(total) ? Number(total.toPrecision(15)) : '';
+      }
+      draw();
     }
-    draw();
+    for (const field of [totalMetres,cutLength,quantity]) field.addEventListener('input',syncQuantity);
   }
   const stakes = root.querySelector('[name=stakes]');
   const views = root.querySelectorAll('svg');
@@ -122,11 +124,13 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     row.innerHTML = `<span class="pipe-group-color" aria-hidden="true"><i class="group-key" style="background:${row.dataset.color}"></i></span><label>Диаметр, мм<select data-diameter aria-label="Диаметр позиции ${groupId + 1}, мм"></select></label>
       <label>SDR<select data-sdr aria-label="SDR позиции ${groupId + 1}"></select></label>
       <label>Количество, шт.<input type="number" min="1" step="1" value="1" data-count aria-label="Количество позиции ${groupId + 1}, шт."></label>
+      <label>Общий метраж, м<input type="number" min="0" step="any" value="12" data-metres aria-label="Общий метраж позиции ${groupId + 1}, м"></label>
+      <label>Длина отрезка, м<input type="number" min="0.001" step="any" value="12" data-length aria-label="Длина отрезка позиции ${groupId + 1}, м"></label>
       <button type="button" aria-label="Удалить позицию ${groupId + 1}">Удалить</button>`;
     setOptions(row.querySelector('[data-diameter]'), diameters, 110);
     setOptions(row.querySelector('[data-sdr]'), ratios, 17);
     row.querySelector('button').addEventListener('click', () => { row.remove(); draw(); });
-    row.querySelector('[data-count]').addEventListener('input', draw);
+    bindQuantity(row.querySelector('[data-count]'), row.querySelector('[data-metres]'), row.querySelector('[data-length]'));
     groupList.append(row);
     draw();
     row.querySelector('[data-diameter]').focus();
@@ -350,13 +354,14 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       }
       rows.push(extraCount);
     }
-    const groups = [{diameter,sdr,requested:quantityRequested,loaded:0,color:groupColors[0]}];
+    const groups = [{diameter,sdr,requested:quantityRequested,loaded:0,color:groupColors[0],length:cutLength.valueAsNumber}];
     for (const row of groupList.children) {
       groups.push({
         diameter:Number(row.querySelector('[data-diameter]').value),
         sdr:Number(row.querySelector('[data-sdr]').value),
         requested:readCount(row.querySelector('[data-count]')),
         loaded:0,
+        length:row.querySelector('[data-length]').valueAsNumber,
         color:row.dataset.color
       });
     }
@@ -463,7 +468,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       results.innerHTML = `<span><small>На схеме</small><strong>${number(load.length)} из ${number(requested)} шт.</strong></span>
         <span><small>Высота без подкладок</small><strong>${number(height)} мм</strong></span>
         ${groups.map(group => `<span><small><i class="group-key" style="background:${group.color}"></i>Ø${group.diameter} · SDR ${group.sdr.toLocaleString('ru-RU')}</small>
-          <strong>${number(group.loaded)} из ${number(group.requested)} шт.</strong></span>`).join('')}
+          <strong>${number(group.loaded)} из ${number(group.requested)} шт.${group.length >= 0.001 ? ' · ' + formatMetres(group.loaded * group.length) + ' м' : ''}</strong></span>`).join('')}
         ${excess > 0 ? `<strong class="overload" role="alert">${arrangement.previewLimited ? 'Достигнут предел отображения схемы.' : 'Остаток при этой раскладке.'} Не показано: ${number(excess)} шт.</strong>` : ''}`;
       return;
     }
@@ -491,7 +496,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
        ${extraCount ? `<strong class="extra-row">Дополнительный ряд в ложбинах · ${number(extraCount)} шт. выделено красным</strong>` : ''}
        ${excess > 0 ? `<strong class="overload" role="alert">${limitReason} Лишних труб: ${number(excess)} шт.</strong>` : ''}`;
   }
-  for (const field of [totalMetres,cutLength,quantity]) field.addEventListener('input',syncQuantity);
+  bindQuantity(quantity,totalMetres,cutLength);
   root.addEventListener('change', draw);
   draw();
 })();
