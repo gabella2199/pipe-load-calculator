@@ -213,7 +213,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     stakes.closest('label').hidden = box;
     const width = withStakes ? 2250 : 2450;
     const limit = box ? 2700 : 600;
-    const stakeHeight = 2200;
+    const stakeHeight = box ? 2200 : 1500;
     const pipes = [];
     const rows = [];
     const norm = box ? trailerNorms[diameter] : null;
