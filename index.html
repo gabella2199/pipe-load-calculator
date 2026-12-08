@@ -26,6 +26,10 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     <label>Партия, шт.<input name="count" type="number" min="1" step="1" value="25"></label>
     <label class="stake"><input name="stakes" type="checkbox" checked> Коники</label>
   </div>
+  <section class="pipe-groups" aria-label="Дополнительные позиции">
+    <div class="pipe-group-list"></div>
+    <button type="button" class="add-pipe-group">+ Добавить тип трубы</button>
+  </section>
   <div class="views">
     <section><h2>Строго сзади</h2><svg viewBox="0 0 370 250" role="img" aria-label="Поперечное сечение загрузки"></svg></section>
     <section><h2>Схема под 45°</h2><svg viewBox="0 0 370 250" role="img" aria-label="Объёмная схема загрузки сзади-сбоку"></svg></section>
@@ -46,6 +50,11 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   #pipe-load .coil-vehicle { align-self:center }
   #pipe-load input { accent-color:#171717 }
   #pipe-load input[type=number] { font:inherit; font-size:14px; width:76px; padding:7px 8px; border:1px solid #aaa; border-radius:5px }
+  #pipe-load .pipe-groups { padding:12px 22px; border-bottom:1px solid #ddd }
+  #pipe-load .pipe-group-list { display:grid; gap:8px }
+  #pipe-load .pipe-group { display:flex; flex-wrap:wrap; align-items:end; gap:8px 12px; margin-bottom:8px }
+  #pipe-load .pipe-groups button { font:inherit; padding:7px 10px; border:1px solid #aaa; border-radius:5px; background:#fff; color:#181818; cursor:pointer }
+  #pipe-load .group-key { display:inline-block; width:12px; height:12px; border:1px solid #333; border-radius:50%; margin-right:5px; vertical-align:-1px }
   #pipe-load .views { display:grid; grid-template-columns:1fr 1fr }
   #pipe-load section { min-width:0; padding:16px 14px 3px; background:radial-gradient(#dedede 1px,white 1px) 0 0/12px 12px }
   #pipe-load section + section { border-left:1px solid #ddd }
@@ -90,6 +99,67 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   const stakes = root.querySelector('[name=stakes]');
   const views = root.querySelectorAll('svg');
   const results = root.querySelector('.results');
+  const groupSection = root.querySelector('.pipe-groups');
+  const groupList = root.querySelector('.pipe-group-list');
+  const groupColors = ['#fff','#94bce2','#efc181','#9dcdac','#c7a9df','#ecc0cd'];
+  const readCount = field => Math.max(0, Math.floor(Number(field.value) || 0));
+  let nextGroup = 1;
+
+  root.querySelector('.add-pipe-group').addEventListener('click', () => {
+    const groupId = nextGroup++;
+    const row = document.createElement('div');
+    row.className = 'pipe-group';
+    row.innerHTML = `<label>Диаметр, мм<select data-diameter aria-label="Диаметр позиции ${groupId + 1}, мм"></select></label>
+      <label>SDR<select data-sdr aria-label="SDR позиции ${groupId + 1}"></select></label>
+      <label>Количество, шт.<input type="number" min="1" step="1" value="1" data-count aria-label="Количество позиции ${groupId + 1}, шт."></label>
+      <button type="button" aria-label="Удалить позицию ${groupId + 1}">Удалить</button>`;
+    setOptions(row.querySelector('[data-diameter]'), diameters, 110);
+    setOptions(row.querySelector('[data-sdr]'), ratios, 17);
+    row.querySelector('button').addEventListener('click', () => { row.remove(); draw(); });
+    row.querySelector('[data-count]').addEventListener('input', draw);
+    groupList.append(row);
+    draw();
+    row.querySelector('[data-diameter]').focus();
+  });
+
+  function layMixed(groups, width, limit, restrained) {
+    const placed = [];
+    const previewMax = 1800;
+    let previewLimited = false;
+    for (const group of [...groups].sort((a,b) => b.diameter - a.diameter)) {
+      const radius = group.diameter / 2;
+      const available = width - group.diameter;
+      const maxCenter = restrained ? Math.min(2700 - radius, limit) : limit - radius;
+      if (available < 0 || maxCenter < radius) continue;
+      // Include full and staggered lanes so smaller tubes can settle into gaps.
+      const centers = new Set([radius, width-radius, width/2]);
+      for (const offset of [0, available % group.diameter, radius]) {
+        for (let x = radius + offset; x <= width-radius; x += group.diameter) centers.add(x);
+      }
+      const lanes = [...centers].map(x => ({x, y:radius}));
+      function raiseLanes(pipe) {
+        for (const lane of lanes) {
+          const reach = radius + pipe.radius;
+          const gap = Math.abs(lane.x - pipe.x);
+          if (gap < reach - 1e-7) lane.y = Math.max(lane.y, pipe.y + Math.sqrt(reach*reach - gap*gap));
+        }
+      }
+      placed.forEach(raiseLanes);
+      while (group.loaded < group.requested) {
+        if (placed.length >= previewMax) {
+          previewLimited = true;
+          break;
+        }
+        const best = lanes.reduce((best, lane) => lane.y < best.y - 1e-7 ? lane : best);
+        if (best.y > maxCenter + 1e-7) break;
+        const pipe = {x:best.x,y:best.y,radius,ratio:1-2/group.sdr,color:group.color};
+        placed.push(pipe);
+        group.loaded++;
+        raiseLanes(pipe);
+      }
+    }
+    return {placed,previewLimited};
+  }
   const number = value => new Intl.NumberFormat('ru-RU').format(Math.round(value));
   const diameterField = root.querySelector('[name=diameter]');
   const sdrField = root.querySelector('[name=sdr]');
@@ -194,6 +264,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
 
   function draw() {
     const coils = cargo.value === 'coils';
+    groupSection.hidden = coils;
     const diameter = Number(diameterField.value);
     const sdr = Number(sdrField.value);
     const rise = diameter * Math.sqrt(3) / 2;
@@ -245,7 +316,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const extraCapacity = box && baseRows.length && nextRowHeight <= limit
       ? Math.max(0, baseRows.at(-1) - 1) : 0;
     const loadMax = baseMax + extraCapacity;
-    let remaining = Math.min(quantityRequested, baseMax);
+    const mixed = groupList.children.length > 0;
+    let remaining = mixed ? 0 : Math.min(quantityRequested, baseMax);
     for (const [row, capacity] of capacities.entries()) {
       if (remaining <= 0) break;
       const offset = row % 2 * shift;
@@ -258,7 +330,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       remaining -= count;
     }
     const baseDrawn = pipes.length;
-    const extraCount = Math.min(extraCapacity, Math.max(0, quantityRequested - baseMax));
+    const extraCount = mixed ? 0 : Math.min(extraCapacity, Math.max(0, quantityRequested - baseMax));
     if (extraCount) {
       const first = baseDrawn - rows.at(-1) + Math.floor((extraCapacity - extraCount) / 2);
       for (let i = first; i < first + extraCount; i++) {
@@ -268,7 +340,21 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       }
       rows.push(extraCount);
     }
-    const height = rows.length ? diameter + (rows.length - 1) * rise : 0;
+    const groups = [{diameter,sdr,requested:quantityRequested,loaded:0,color:groupColors[0]}];
+    for (const [index,row] of [...groupList.children].entries()) {
+      groups.push({
+        diameter:Number(row.querySelector('[data-diameter]').value),
+        sdr:Number(row.querySelector('[data-sdr]').value),
+        requested:readCount(row.querySelector('[data-count]')),
+        loaded:0,
+        color:groupColors[(index % (groupColors.length - 1)) + 1]
+      });
+    }
+    const arrangement = mixed ? layMixed(groups,width,withStakes ? stakeHeight : limit,withStakes) : null;
+    const load = mixed ? arrangement.placed : pipes.map(([x,y], index) => ({
+      x,y,radius:diameter/2,ratio:innerRatio,color:index >= baseDrawn ? '#dc474d' : '#fff'
+    }));
+    const height = load.reduce((top,pipe) => Math.max(top,pipe.y + pipe.radius),0);
     views.forEach((svg, index) => {
       const angled = index === 1;
       const scale = angled ? .048 : .061;
@@ -298,10 +384,9 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
           shapes += polygon([project(-75,0,z),project(0,0,z),project(0,stakeHeight,z),project(-75,stakeHeight,z)], '#555');
         }
       }
-      const rx = diameter * sx / 2;
-      const ry = diameter * scale / 2;
       if (angled) {
-        pipes.forEach(([x,y],i) => {
+        [...load].sort((a,b) => a.y - b.y).forEach(({x,y,radius},i) => {
+          const rx = radius * sx, ry = radius * scale;
           const [a,b] = project(x,y);
           const [c,d] = project(x,y,1);
           const normal = Math.hypot(rx*slope,ry*run);
@@ -313,10 +398,10 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
           }
         });
       }
-      pipes.forEach(([x,y],index) => {
+      load.forEach(({x,y,radius,ratio,color}) => {
         const center = project(x,y);
-        const opening = index >= baseDrawn ? '#dc474d' : '#fff';
-        shapes += circle(center,rx,ry,'#161616') + circle(center,rx*innerRatio,ry*innerRatio,opening);
+        const rx = radius * sx, ry = radius * scale;
+        shapes += circle(center,rx,ry,'#161616') + circle(center,rx*ratio,ry*ratio,color);
       });
       if (angled && !box) {
         shapes += polygon([project(width,0),project(width,0,1),project(width,limit,1),project(width,limit)], '#999');
@@ -362,6 +447,16 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       svg.innerHTML = shapes;
       svg.setAttribute('aria-label', angled ? 'Объёмная схема загрузки сзади-сбоку' : 'Поперечное сечение загрузки');
     });
+    if (mixed) {
+      const requested = groups.reduce((sum,group) => sum + group.requested,0);
+      const excess = requested - load.length;
+      results.innerHTML = `<span><small>На схеме</small><strong>${number(load.length)} из ${number(requested)} шт.</strong></span>
+        <span><small>Высота без подкладок</small><strong>${number(height)} мм</strong></span>
+        ${groups.map(group => `<span><small><i class="group-key" style="background:${group.color}"></i>Ø${group.diameter} · SDR ${group.sdr.toLocaleString('ru-RU')}</small>
+          <strong>${number(group.loaded)} из ${number(group.requested)} шт.</strong></span>`).join('')}
+        ${excess > 0 ? `<strong class="overload" role="alert">${arrangement.previewLimited ? 'Достигнут предел отображения схемы.' : 'Остаток при этой раскладке.'} Не показано: ${number(excess)} шт.</strong>` : ''}`;
+      return;
+    }
     const difference = Math.round(height-limit);
     const excess = quantityRequested - loadMax;
     const limitReason = box && extraCapacity ? 'Превышен лимит с дополнительным рядом.'
