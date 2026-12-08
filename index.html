@@ -18,6 +18,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   <div class="settings">
     <label>Груз<select name="cargo"><option value="pipes" selected>Отрезки ПНД</option><option value="coils">Бухты Ø110 / SDR 17</option></select></label>
     <span class="coil-vehicle">Фура</span>
+    <label hidden>Длина трубы в бухте, м<input name="coilLength" type="number" min="0.001" step="any" value="100"></label>
+    <label>Грузоподъёмность, т<input name="payloadTonnes" type="number" min="0.001" step="any" placeholder="По машине"></label>
     <label>Платформа<select name="vehicle"><option value="flat">Длинномер</option><option value="box">Фура</option></select></label>
     <label class="stake"><input name="stakes" type="checkbox" checked> Коники</label>
     <label>Высота коников, м<input name="stakeHeight" type="number" min="0.001" max="2" step="any" value="1.5"></label>
@@ -32,6 +34,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <label>Общий метраж, м<input name="metres" type="number" min="0" step="12" value="300"></label>
       <label>Длина отрезка, м<input name="cutLength" type="number" min="0.001" step="any" value="12"></label>
       <div class="color-field">Цвет трубы<select name="pipeColor" hidden></select></div>
+      <label hidden>Масса 1 м, кг<input data-main-mass type="number" min="0.001" step="any" placeholder="По паспорту"></label>
       <span class="pipe-overflow" data-main-overflow role="status"></span>
     </div>
     <div class="pipe-group-list"></div>
@@ -98,6 +101,69 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
 (() => {
   const root = document.getElementById('pipe-load');
   const cargo = root.querySelector('[name=cargo]');
+  const payload = root.querySelector('[name=payloadTonnes]');
+  const coilLength = root.querySelector('[name=coilLength]');
+  const mainMass = root.querySelector('[data-main-mass]');
+  for (const field of [payload,coilLength,mainMass]) field.addEventListener('input',draw);
+
+  // ФС-Синтез: массы в кг/м, в порядке SDR 26, 21, 17, 13.6, 11, 9.
+  const massSource = 'https://fs-sintez.ru/info/tablicza_vesov_polietilenovyix_trub.html';
+  const massRatios = [26,21,17,13.6,11,9];
+  const masses = {
+    20:[null,null,null,null,.116,.133], 25:[null,null,null,.148,.169,.200],
+    32:[null,null,.193,.229,.277,.327], 40:[null,.244,.292,.353,.427,.509],
+    50:[.308,.369,.449,.545,.663,.788], 63:[.488,.573,.715,.869,1.05,1.26],
+    75:[.668,.821,1.01,1.23,1.46,1.76], 90:[.969,1.18,1.45,1.76,2.12,2.54],
+    110:[1.42,1.77,2.16,2.61,3.14,3.78], 125:[1.83,2.26,2.75,3.37,4.08,4.87],
+    140:[2.31,2.83,3.46,4.22,5.08,6.11], 160:[3.03,3.71,4.51,5.50,6.67,7.96],
+    180:[3.78,4.66,5.71,6.98,8.43,10.10], 200:[4.68,5.77,7.04,8.56,10.4,12.40],
+    225:[5.88,7.29,8.94,10.9,13.2,15.80], 250:[7.29,8.92,11.0,13.4,16.2,19.40],
+    280:[9.09,11.3,13.8,16.8,20.3,24.30], 315:[11.6,14.2,17.4,21.3,25.7,30.80],
+    355:[14.6,18.0,22.2,27.0,32.6,39.10], 400:[18.6,22.9,28.0,34.2,41.4,49.60],
+    450:[23.5,29.0,35.5,43.3,52.4,62.70], 500:[29.0,35.8,43.9,53.5,64.7,77.30],
+    560:[36.3,44.8,55.0,67.1,81.0,97.00], 630:[46.0,56.5,69.6,84.8,103,125],
+    710:[58.5,72.1,88.4,108,131], 800:[74.1,91.4,112,137,166],
+    900:[93.8,116,142,173], 1000:[116,143,175,214],
+    1200:[167,206,252], 1400:[214,279,343], 1600:[280,383,450]
+  };
+
+  function massPerMetre(diameter,sdr,manual) {
+    const standard = masses[diameter]?.[massRatios.indexOf(sdr)];
+    if (!manual) return standard;
+    const key = `${diameter}/${sdr}`;
+    if (manual.dataset.size !== key) {
+      manual.dataset.size = key;
+      manual.value = '';
+    }
+    manual.closest('label').hidden = standard != null;
+    return standard ?? (manual.valueAsNumber > 0 ? manual.valueAsNumber : undefined);
+  }
+
+  function massSummary(groups) {
+    function total(countKey) {
+      let kg = 0;
+      for (const group of groups) {
+        if (!group[countKey]) continue;
+        if (!(group.kgPerMetre > 0) || !(group.length > 0)) return null;
+        kg += group[countKey] * group.length * group.kgPerMetre;
+      }
+      return kg;
+    }
+    const requested = total('requested');
+    const loaded = total('loaded');
+    const max = payload.valueAsNumber * 1000;
+    const hasLimit = Number.isFinite(max) && max > 0;
+    function renderMass(kg) {
+      return kg === null ? 'Нужна масса 1 м и длина' : `≈ ${number(kg)} кг`;
+    }
+    const checked = loaded !== null && hasLimit;
+    const over = checked && loaded > max + 1e-7;
+    return `<span><small>Масса всей партии</small><strong>${renderMass(requested)}</strong></span>
+      <span><small>Масса груза на схеме</small><strong>${renderMass(loaded)}</strong></span>
+      ${checked && !over ? `<span><small>Запас грузоподъёмности</small><strong>≈ ${number(max-loaded)} кг</strong></span>` : ''}
+      ${over ? `<strong class="overload" role="alert">Груз на схеме превышает грузоподъёмность на ${number(loaded-max)} кг.</strong>` : ''}
+      <span><small><a href="${massSource}" target="_blank" rel="noopener noreferrer">Таблица массы ФС-Синтез</a></small></span>`;
+  }
   const vehicle = root.querySelector('[name=vehicle]');
   const quantity = root.querySelector('[name=count]');
   const totalMetres = root.querySelector('[name=metres]');
@@ -229,12 +295,14 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <label>Длина отрезка, м<input type="number" min="0.001" step="any" value="12" data-length aria-label="Длина отрезка позиции ${groupId + 1}, м"></label>
       <div class="color-field">Цвет трубы<select data-color aria-label="Цвет позиции ${groupId + 1}" hidden></select></div>
       <button type="button" aria-label="Удалить позицию ${groupId + 1}">Удалить</button>
+      <label hidden>Масса 1 м, кг<input data-mass type="number" min="0.001" step="any" placeholder="По паспорту" aria-label="Масса одного метра позиции ${groupId + 1}, кг"></label>
       <span class="pipe-overflow" data-overflow role="status"></span>`;
     setOptions(row.querySelector('[data-diameter]'), diameters, 110);
     setOptions(row.querySelector('[data-sdr]'), ratios, 17);
     setColorOptions(row.querySelector('[data-color]'), row.dataset.color);
     row.querySelector('button').addEventListener('click', () => { row.remove(); draw(); });
     bindQuantity(row.querySelector('[data-count]'), row.querySelector('[data-metres]'), row.querySelector('[data-length]'));
+    row.querySelector('[data-mass]').addEventListener('input',draw);
     groupList.append(row);
     draw();
     row.querySelector('[data-diameter]').focus();
@@ -432,7 +500,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     results.innerHTML = `<span><small>Поперёк кузова</small><strong>${across} бухты</strong></span>
       <span><small>По длине</small><strong>${rows} рядов</strong></span>
       <span><small>Всего</small><strong>${across * rows} бухт на ребре</strong></span>
-      <span><small>Габариты на схеме</small><strong>Условные</strong></span>`;
+      <span><small>Габариты на схеме</small><strong>Условные</strong></span>
+      ${massSummary([{requested:across*rows,loaded:across*rows,length:coilLength.valueAsNumber,kgPerMetre:massPerMetre(110,17)}])}`;
   }
 
   function draw() {
@@ -446,6 +515,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     diameterField.closest('label').hidden = coils;
     sdrField.closest('label').hidden = coils;
     root.querySelector('.coil-vehicle').hidden = !coils;
+    coilLength.closest('label').hidden = !coils;
     vehicle.closest('label').hidden = coils;
     for (const field of [quantity,totalMetres,cutLength]) field.closest('label').hidden = coils;
     if (coils) {
@@ -522,13 +592,16 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     }
     mainColorKey.style.background = mainColor.value;
     const groups = [{diameter,sdr,requested:quantityRequested,loaded:0,color:mainColor.value,
-      length:cutLength.valueAsNumber,notice:root.querySelector('[data-main-overflow]')}];
+      length:cutLength.valueAsNumber,kgPerMetre:massPerMetre(diameter,sdr,mainMass),notice:root.querySelector('[data-main-overflow]')}];
     for (const row of groupList.children) {
       const color = row.querySelector('[data-color]').value;
       row.querySelector('.group-key').style.background = color;
+      const groupDiameter = Number(row.querySelector('[data-diameter]').value);
+      const groupSdr = Number(row.querySelector('[data-sdr]').value);
       groups.push({
-        diameter:Number(row.querySelector('[data-diameter]').value),
-        sdr:Number(row.querySelector('[data-sdr]').value),
+        diameter:groupDiameter,
+        sdr:groupSdr,
+        kgPerMetre:massPerMetre(groupDiameter,groupSdr,row.querySelector('[data-mass]')),
         requested:readCount(row.querySelector('[data-count]')),
         loaded:0,
         length:row.querySelector('[data-length]').valueAsNumber,
@@ -660,6 +733,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         <span><small>Высота без подкладок</small><strong>${number(height)} мм</strong></span>
         ${groups.map(group => `<span><small><i class="group-key" style="background:${group.color}"></i>Ø${group.diameter} · SDR ${group.sdr.toLocaleString('ru-RU')}</small>
           <strong>${number(group.loaded)} из ${number(group.requested)} шт.${group.length >= 0.001 ? ' · ' + formatMetres(group.loaded * group.length) + ' м' : ''}</strong></span>`).join('')}
+        ${massSummary(groups)}
         ${extraNotice}
         ${excess > 0 ? `<strong class="overload" role="alert">${arrangement.previewLimited ? 'Достигнут предел отображения схемы.' : 'Остаток при этой раскладке.'} Не показано: ${number(excess)} шт.</strong>` : ''}`;
       return;
@@ -685,6 +759,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
        ${box ? `<span><small>${norm ? 'Норма из PDF' : 'Нормы для диаметра в PDF нет'}</small><strong>${norm ? number(norm[0])+' шт.' : 'Расчёт по геометрии'}</strong></span>` : ''}
        ${withStakes ? `<span><small>${extraCapacity ? 'Лимит с дополнительным рядом' : 'Лимит с учётом коников'}</small><strong>${number(loadMax)} шт.</strong></span>
          <span><small>Выступ над кониками${extraCount ? ' с дополнительным рядом' : ' · до ½ Ø для основной укладки'}</small><strong>${formatMetres(Math.round(Math.max(0,height-stakeHeight)*10)/10)} мм</strong></span>` : `<span><small>Борт 600 мм</small><strong>${status}</strong></span>`}
+       ${massSummary(groups)}
        ${extraNotice}
        ${excess > 0 ? `<strong class="overload" role="alert">${limitReason} Лишних труб: ${number(excess)} шт.</strong>` : ''}`;
   }
