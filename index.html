@@ -295,6 +295,19 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         const labelWidth = withStakes ? 194 : 96;
         shapes += `<rect x="${185-labelWidth/2}" y="${y1-10}" width="${labelWidth}" height="20" fill="white"/><text x="185" y="${y1+4}" text-anchor="middle" font-size="14" fill="#232323">${number(width)} мм${withStakes ? ' между кониками' : ''}</text>`;
       }
+      if (withStakes) {
+        const [edgeX, top] = project(0, stakeHeight);
+        const [, floor] = project(0, 0);
+        const dimensionX = edgeX - 15;
+        const labelX = angled ? 8 : 14;
+        const labelY = angled ? top - 12 : 25;
+        const metres = (stakeHeight / 1000).toLocaleString('ru-RU', {minimumFractionDigits:2});
+        shapes += line([dimensionX,top],[dimensionX,floor]);
+        shapes += line([dimensionX-4,top],[edgeX-4,top]);
+        shapes += line([dimensionX-4,floor],[edgeX-4,floor]);
+        shapes += `<rect x="${labelX-3}" y="${labelY-13}" width="111" height="18" rx="3" fill="white"/>
+          <text x="${labelX}" y="${labelY}" font-size="13" font-weight="600" fill="#232323">Коники · ${metres} м</text>`;
+      }
       svg.innerHTML = shapes;
       svg.setAttribute('aria-label', angled ? 'Объёмная схема загрузки сзади-сбоку' : 'Поперечное сечение загрузки');
     });
