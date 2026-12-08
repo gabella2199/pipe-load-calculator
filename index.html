@@ -53,6 +53,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   #pipe-load svg { display:block; width:100%; height:auto }
   #pipe-load .results { display:flex; flex-wrap:wrap; gap:9px 30px; border-top:1px solid #ddd; padding:13px 22px; font-variant-numeric:tabular-nums }
   #pipe-load .results span { display:grid; gap:3px }
+  #pipe-load .extra-row { flex:1 0 100%; color:#aa1c22; }
   #pipe-load .overload { flex:1 0 100%; color:#aa1c22; background:#fff1f1; border-left:3px solid #aa1c22; padding:9px 11px; box-sizing:border-box }
   #pipe-load small { color:#555 }
   @media(max-width:600px) { #pipe-load .views {grid-template-columns:1fr} #pipe-load section + section {border-left:0;border-top:1px solid #ddd} }
@@ -231,8 +232,20 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       capacities.push(capacity);
     }
     const geometryMax = capacities.reduce((sum, capacity) => sum + capacity, 0);
-    const loadMax = Math.min(geometryMax, norm?.[0] ?? Infinity);
-    let remaining = Math.min(quantityRequested, loadMax);
+    const baseMax = Math.min(geometryMax, norm?.[0] ?? Infinity);
+    let baseRemaining = baseMax;
+    const baseRows = [];
+    for (const capacity of capacities) {
+      if (baseRemaining <= 0) break;
+      const count = Math.min(capacity, baseRemaining);
+      baseRows.push(count);
+      baseRemaining -= count;
+    }
+    const nextRowHeight = diameter + baseRows.length * rise;
+    const extraCapacity = box && baseRows.length && nextRowHeight <= limit
+      ? Math.max(0, baseRows.at(-1) - 1) : 0;
+    const loadMax = baseMax + extraCapacity;
+    let remaining = Math.min(quantityRequested, baseMax);
     for (const [row, capacity] of capacities.entries()) {
       if (remaining <= 0) break;
       const offset = row % 2 * shift;
@@ -243,6 +256,17 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       }
       rows.push(count);
       remaining -= count;
+    }
+    const baseDrawn = pipes.length;
+    const extraCount = Math.min(extraCapacity, Math.max(0, quantityRequested - baseMax));
+    if (extraCount) {
+      const first = baseDrawn - rows.at(-1) + Math.floor((extraCapacity - extraCount) / 2);
+      for (let i = first; i < first + extraCount; i++) {
+        const [left, y] = pipes[i];
+        const [right] = pipes[i + 1];
+        pipes.push([(left + right) / 2, y + rise]);
+      }
+      rows.push(extraCount);
     }
     const height = rows.length ? diameter + (rows.length - 1) * rise : 0;
     views.forEach((svg, index) => {
@@ -289,9 +313,10 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
           }
         });
       }
-      pipes.forEach(([x,y]) => {
+      pipes.forEach(([x,y],index) => {
         const center = project(x,y);
-        shapes += circle(center,rx,ry,'#161616') + circle(center,rx*innerRatio,ry*innerRatio,'#fff');
+        const opening = index >= baseDrawn ? '#dc474d' : '#fff';
+        shapes += circle(center,rx,ry,'#161616') + circle(center,rx*innerRatio,ry*innerRatio,opening);
       });
       if (angled && !box) {
         shapes += polygon([project(width,0),project(width,0,1),project(width,limit,1),project(width,limit)], '#999');
@@ -339,8 +364,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     });
     const difference = Math.round(height-limit);
     const excess = quantityRequested - loadMax;
-    const limitReason = box && norm && norm[0] <= geometryMax
-      ? 'Превышена норма из PDF.'
+    const limitReason = box && extraCapacity ? 'Превышен лимит с дополнительным рядом.'
+      : box && norm && norm[0] <= geometryMax ? 'Превышена норма из PDF.'
       : !withStakes ? 'Партия не помещается под борт 600 мм без коников.'
       : 'Партия превышает расчётный лимит укладки.';
     const status = !rows.length ? '—' : box ? `Запас по высоте ${number(-difference)} мм` :
@@ -356,8 +381,9 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
        <span><small>${rows.length > 12 ? 'Ярусов' : 'Труб по рядам снизу'}</small><strong>${rows.length > 12 ? number(rows.length) : rows.join(' + ') || '—'}</strong></span>
        <span><small>Штабель без подкладок</small><strong>${number(height)} мм</strong></span>
        ${box ? `<span><small>${norm ? 'Норма из PDF' : 'Нормы для диаметра в PDF нет'}</small><strong>${norm ? number(norm[0])+' шт.' : 'Расчёт по геометрии'}</strong></span>` : ''}
-       ${withStakes ? `<span><small>Лимит с учётом коников</small><strong>${number(loadMax)} шт.</strong></span>
-         <span><small>Выступ над кониками · допустимо до ½ Ø</small><strong>${new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(Math.max(0,height-stakeHeight))} / ${(diameter/2).toLocaleString('ru-RU')} мм</strong></span>` : `<span><small>Борт 600 мм</small><strong>${status}</strong></span>`}
+       ${withStakes ? `<span><small>${extraCapacity ? 'Лимит с дополнительным рядом' : 'Лимит с учётом коников'}</small><strong>${number(loadMax)} шт.</strong></span>
+         <span><small>Выступ над кониками${extraCount ? ' с дополнительным рядом' : ' · до ½ Ø для основной укладки'}</small><strong>${formatMetres(Math.round(Math.max(0,height-stakeHeight)*10)/10)} мм</strong></span>` : `<span><small>Борт 600 мм</small><strong>${status}</strong></span>`}
+       ${extraCount ? `<strong class="extra-row">Дополнительный ряд в ложбинах · ${number(extraCount)} шт. выделено красным</strong>` : ''}
        ${excess > 0 ? `<strong class="overload" role="alert">${limitReason} Лишних труб: ${number(excess)} шт.</strong>` : ''}`;
   }
   for (const field of [totalMetres,cutLength,quantity]) field.addEventListener('input',syncQuantity);
