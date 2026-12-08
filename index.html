@@ -19,14 +19,18 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     <label>Груз<select name="cargo"><option value="pipes" selected>Отрезки ПНД</option><option value="coils">Бухты Ø110 / SDR 17</option></select></label>
     <span class="coil-vehicle">Фура</span>
     <label>Платформа<select name="vehicle"><option value="flat">Длинномер</option><option value="box">Фура</option></select></label>
-    <label>Диаметр, мм<select name="diameter"></select></label>
-    <label>SDR<select name="sdr"></select></label>
-    <label>Общий метраж, м<input name="metres" type="number" min="0" step="any" value="300"></label>
-    <label>Длина отрезка, м<input name="cutLength" type="number" min="0.001" step="any" value="12"></label>
-    <label>Партия, шт.<input name="count" type="number" min="1" step="1" value="25"></label>
     <label class="stake"><input name="stakes" type="checkbox" checked> Коники</label>
   </div>
-  <section class="pipe-groups" aria-label="Дополнительные позиции">
+  <section class="pipe-groups" aria-labelledby="pipe-groups-title">
+    <h2 id="pipe-groups-title">Трубы</h2>
+    <div class="pipe-group">
+      <span class="pipe-group-color" aria-hidden="true"><i class="group-key"></i></span>
+      <label>Диаметр, мм<select name="diameter"></select></label>
+      <label>SDR<select name="sdr"></select></label>
+      <label>Количество, шт.<input name="count" type="number" min="1" step="1" value="25"></label>
+      <label>Общий метраж, м<input name="metres" type="number" min="0" step="any" value="300"></label>
+      <label>Длина отрезка, м<input name="cutLength" type="number" min="0.001" step="any" value="12"></label>
+    </div>
     <div class="pipe-group-list"></div>
     <button type="button" class="add-pipe-group">+ Добавить тип трубы</button>
   </section>
@@ -51,7 +55,12 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   #pipe-load input { accent-color:#171717 }
   #pipe-load input[type=number] { font:inherit; font-size:14px; width:76px; padding:7px 8px; border:1px solid #aaa; border-radius:5px }
   #pipe-load .pipe-groups { padding:12px 22px; border-bottom:1px solid #ddd }
-  #pipe-load .pipe-group-list { display:grid; gap:8px }
+  #pipe-load .pipe-groups h2 { margin-bottom:10px }
+  #pipe-load .pipe-group-list { display:grid }
+  #pipe-load .pipe-group-color { align-self:end; display:grid; place-items:center; width:18px; height:33px }
+  #pipe-load .pipe-group-color .group-key { margin:0; background:white }
+  #pipe-load .pipe-group label:nth-child(2) { width:88px }
+  #pipe-load .pipe-group label:nth-child(3) { width:68px }
   #pipe-load .pipe-group { display:flex; flex-wrap:wrap; align-items:end; gap:8px 12px; margin-bottom:8px }
   #pipe-load .pipe-groups button { font:inherit; padding:7px 10px; border:1px solid #aaa; border-radius:5px; background:#fff; color:#181818; cursor:pointer }
   #pipe-load .group-key { display:inline-block; width:12px; height:12px; border:1px solid #333; border-radius:50%; margin-right:5px; vertical-align:-1px }
@@ -109,7 +118,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const groupId = nextGroup++;
     const row = document.createElement('div');
     row.className = 'pipe-group';
-    row.innerHTML = `<label>Диаметр, мм<select data-diameter aria-label="Диаметр позиции ${groupId + 1}, мм"></select></label>
+    row.dataset.color = groupColors[((groupId - 1) % (groupColors.length - 1)) + 1];
+    row.innerHTML = `<span class="pipe-group-color" aria-hidden="true"><i class="group-key" style="background:${row.dataset.color}"></i></span><label>Диаметр, мм<select data-diameter aria-label="Диаметр позиции ${groupId + 1}, мм"></select></label>
       <label>SDR<select data-sdr aria-label="SDR позиции ${groupId + 1}"></select></label>
       <label>Количество, шт.<input type="number" min="1" step="1" value="1" data-count aria-label="Количество позиции ${groupId + 1}, шт."></label>
       <button type="button" aria-label="Удалить позицию ${groupId + 1}">Удалить</button>`;
@@ -341,13 +351,13 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       rows.push(extraCount);
     }
     const groups = [{diameter,sdr,requested:quantityRequested,loaded:0,color:groupColors[0]}];
-    for (const [index,row] of [...groupList.children].entries()) {
+    for (const row of groupList.children) {
       groups.push({
         diameter:Number(row.querySelector('[data-diameter]').value),
         sdr:Number(row.querySelector('[data-sdr]').value),
         requested:readCount(row.querySelector('[data-count]')),
         loaded:0,
-        color:groupColors[(index % (groupColors.length - 1)) + 1]
+        color:row.dataset.color
       });
     }
     const arrangement = mixed ? layMixed(groups,width,withStakes ? stakeHeight : limit,withStakes) : null;
