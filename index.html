@@ -240,7 +240,44 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     row.querySelector('[data-diameter]').focus();
   });
 
-  function layMixed(groups, width, limit, restrained) {
+  function addMixedTopRow(placed, groups, width, stakeHeight, ceiling, color, previewMax) {
+    // Only the original exposed pipes can support the extra row.
+    const top = placed.filter(pipe => !placed.some(other =>
+      other.y > pipe.y + 1e-6 && Math.abs(other.x - pipe.x) < other.radius
+      && other.y + other.radius > pipe.y + pipe.radius
+    )).sort((left,right) => left.x - right.x);
+    let count = 0;
+    for (const [index,left] of top.slice(0,-1).entries()) {
+      if (placed.length >= previewMax) break;
+      const right = top[index + 1];
+      const dx = right.x - left.x;
+      const dy = right.y - left.y;
+      if (dx <= 1e-6) continue;
+      const span = Math.hypot(dx,dy);
+      for (const group of groups) {
+        if (group.loaded >= group.requested) continue;
+        const radius = group.diameter / 2;
+        const leftReach = left.radius + radius;
+        const rightReach = right.radius + radius;
+        const along = (leftReach**2 - rightReach**2 + span**2) / (2 * span);
+        const liftSquared = leftReach**2 - along**2;
+        if (liftSquared <= 0) continue;
+        const lift = Math.sqrt(liftSquared);
+        const x = left.x + (along*dx - lift*dy) / span;
+        const y = left.y + (along*dy + lift*dx) / span;
+        if (x < left.x - 1e-6 || x > right.x + 1e-6 || x < radius - 1e-6 || x > width-radius + 1e-6
+          || y <= Math.max(stakeHeight,left.y,right.y) + 1e-6 || y + radius > ceiling + 1e-6) continue;
+        if (placed.some(pipe => Math.hypot(pipe.x-x,pipe.y-y) < pipe.radius+radius-1e-6)) continue;
+        placed.push({x,y,radius,ratio:1-2/group.sdr,color});
+        group.loaded++;
+        count++;
+        break;
+      }
+    }
+    return count;
+  }
+
+  function layMixed(groups, width, limit, restrained, extraRow) {
     const placed = [];
     const previewMax = 1800;
     let previewLimited = false;
@@ -276,7 +313,9 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         raiseLanes(pipe);
       }
     }
-    return {placed,previewLimited};
+    const extraCount = extraRow && !previewLimited && groups.some(group => group.loaded < group.requested)
+      ? addMixedTopRow(placed,groups,width,limit,extraRow.ceiling,extraRow.color,previewMax) : 0;
+    return {placed,previewLimited,extraCount};
   }
   const number = value => new Intl.NumberFormat('ru-RU').format(Math.round(value));
   const diameterField = root.querySelector('[name=diameter]');
@@ -455,18 +494,17 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       remaining -= count;
     }
     const baseDrawn = pipes.length;
-    const extraCount = mixed ? 0 : Math.min(extraCapacity, Math.max(0, quantityRequested - baseMax));
-    if (extraCount) {
-      const first = baseDrawn - rows.at(-1) + Math.floor((extraCapacity - extraCount) / 2);
-      for (let i = first; i < first + extraCount; i++) {
+    const singleExtraCount = mixed ? 0 : Math.min(extraCapacity, Math.max(0, quantityRequested - baseMax));
+    if (singleExtraCount) {
+      const first = baseDrawn - rows.at(-1) + Math.floor((extraCapacity - singleExtraCount) / 2);
+      for (let i = first; i < first + singleExtraCount; i++) {
         const [left, y] = pipes[i];
         const [right] = pipes[i + 1];
         pipes.push([(left + right) / 2, y + rise]);
       }
-      rows.push(extraCount);
+      rows.push(singleExtraCount);
     }
     mainColorKey.style.background = mainColor.value;
-    extraColor.closest('.color-field').hidden = extraCount === 0;
     const groups = [{diameter,sdr,requested:quantityRequested,loaded:0,color:mainColor.value,
       length:cutLength.valueAsNumber,notice:root.querySelector('[data-main-overflow]')}];
     for (const row of groupList.children) {
@@ -482,7 +520,12 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         color
       });
     }
-    const arrangement = mixed ? layMixed(groups,width,withStakes ? stakeHeight : limit,withStakes) : null;
+    const arrangement = mixed
+      ? layMixed(groups,width,withStakes ? stakeHeight : limit,withStakes,box ? {ceiling:limit,color:extraColor.value} : null)
+      : null;
+    const extraCount = arrangement?.extraCount ?? singleExtraCount;
+    extraColor.closest('.color-field').hidden = extraCount === 0;
+    const extraNotice = extraCount ? `<strong class="extra-row"><i class="group-key" style="background:${extraColor.value}"></i>Дополнительный ряд в ложбинах · ${number(extraCount)} шт.</strong>` : '';
     const load = mixed ? arrangement.placed : pipes.map(([x,y], index) => ({
       x,y,radius:diameter/2,ratio:innerRatio,color:index >= baseDrawn ? extraColor.value : mainColor.value
     }));
@@ -601,6 +644,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         <span><small>Высота без подкладок</small><strong>${number(height)} мм</strong></span>
         ${groups.map(group => `<span><small><i class="group-key" style="background:${group.color}"></i>Ø${group.diameter} · SDR ${group.sdr.toLocaleString('ru-RU')}</small>
           <strong>${number(group.loaded)} из ${number(group.requested)} шт.${group.length >= 0.001 ? ' · ' + formatMetres(group.loaded * group.length) + ' м' : ''}</strong></span>`).join('')}
+        ${extraNotice}
         ${excess > 0 ? `<strong class="overload" role="alert">${arrangement.previewLimited ? 'Достигнут предел отображения схемы.' : 'Остаток при этой раскладке.'} Не показано: ${number(excess)} шт.</strong>` : ''}`;
       return;
     }
@@ -625,7 +669,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
        ${box ? `<span><small>${norm ? 'Норма из PDF' : 'Нормы для диаметра в PDF нет'}</small><strong>${norm ? number(norm[0])+' шт.' : 'Расчёт по геометрии'}</strong></span>` : ''}
        ${withStakes ? `<span><small>${extraCapacity ? 'Лимит с дополнительным рядом' : 'Лимит с учётом коников'}</small><strong>${number(loadMax)} шт.</strong></span>
          <span><small>Выступ над кониками${extraCount ? ' с дополнительным рядом' : ' · до ½ Ø для основной укладки'}</small><strong>${formatMetres(Math.round(Math.max(0,height-stakeHeight)*10)/10)} мм</strong></span>` : `<span><small>Борт 600 мм</small><strong>${status}</strong></span>`}
-       ${extraCount ? `<strong class="extra-row"><i class="group-key" style="background:${extraColor.value}"></i>Дополнительный ряд в ложбинах · ${number(extraCount)} шт.</strong>` : ''}
+       ${extraNotice}
        ${excess > 0 ? `<strong class="overload" role="alert">${limitReason} Лишних труб: ${number(excess)} шт.</strong>` : ''}`;
   }
   bindQuantity(quantity,totalMetres,cutLength);
