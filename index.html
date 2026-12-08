@@ -31,11 +31,11 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <label>Количество, шт.<input name="count" type="number" min="1" step="1" value="25"></label>
       <label>Общий метраж, м<input name="metres" type="number" min="0" step="12" value="300"></label>
       <label>Длина отрезка, м<input name="cutLength" type="number" min="0.001" step="any" value="12"></label>
-      <label>Цвет трубы<select name="pipeColor"></select></label>
+      <div class="color-field">Цвет трубы<select name="pipeColor" hidden></select></div>
       <span class="pipe-overflow" data-main-overflow role="status"></span>
     </div>
     <div class="pipe-group-list"></div>
-    <label class="extra-color" hidden>Цвет дополнительного ряда<select name="extraColor"></select></label>
+    <div class="color-field extra-color" hidden>Цвет дополнительного ряда<select name="extraColor" hidden></select></div>
     <button type="button" class="add-pipe-group">+ Добавить тип трубы</button>
   </section>
   <div class="views">
@@ -61,6 +61,12 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   #pipe-load .pipe-groups { padding:12px 22px; border-bottom:1px solid #ddd }
   #pipe-load .pipe-groups h2 { margin-bottom:10px }
   #pipe-load .pipe-group-list { display:grid }
+  #pipe-load .color-field { display:grid; gap:5px; font-size:12px }
+  #pipe-load .color-picker { position:relative; min-width:128px }
+  #pipe-load .color-picker summary { box-sizing:border-box; min-height:33px; padding:6px 8px; font-size:14px; background:#fff; border:1px solid #aaa; border-radius:5px; cursor:pointer; white-space:nowrap }
+  #pipe-load .color-menu { position:absolute; z-index:4; top:calc(100% + 4px); right:0; min-width:100%; box-sizing:border-box; padding:4px; background:#fff; border:1px solid #aaa; border-radius:6px; box-shadow:0 4px 14px #0002 }
+  #pipe-load .color-menu button { display:flex; align-items:center; width:100%; white-space:nowrap; padding:6px; border:0; text-align:left }
+  #pipe-load .color-menu button:hover, #pipe-load .color-menu button[aria-pressed="true"] { background:#ececec }
   #pipe-load .extra-color { width:max-content; max-width:100%; margin:10px 0 }
   #pipe-load .pipe-group-color { align-self:end; display:grid; place-items:center; width:18px; height:33px }
   #pipe-load .pipe-group-color .group-key { margin:0; background:white }
@@ -159,10 +165,48 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   const mainColorKey = groupSection.querySelector('.group-key');
 
   function setColorOptions(field, selected) {
-    field.innerHTML = palette.map(([label,color]) =>
-      `<option value="${color}"${color === selected ? ' selected' : ''}>${label}</option>`).join('');
+    field.innerHTML = palette.map(([label,color]) => `<option value="${color}">${label}</option>`).join('');
     field.value = selected;
+    const dot = color => `<i class="group-key" style="background:${color}" aria-hidden="true"></i>`;
+    const picker = document.createElement('details');
+    picker.className = 'color-picker';
+    picker.innerHTML = `<summary></summary><div class="color-menu">${palette.map(([label,color]) =>
+      `<button type="button" data-value="${color}">${dot(color)}${label}</button>`).join('')}</div>`;
+    const summary = picker.querySelector('summary');
+    const buttons = [...picker.querySelectorAll('button')];
+    const fieldName = field.getAttribute('aria-label') || (field.name === 'extraColor' ? 'Цвет дополнительного ряда' : 'Цвет трубы');
+    function updateSummary() {
+      const label = palette.find(([,color]) => color === field.value)[0];
+      summary.innerHTML = dot(field.value) + label;
+      summary.setAttribute('aria-label', `${fieldName}: ${label}`);
+      for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.value === field.value));
+    }
+    function closePicker() {
+      picker.open = false;
+      summary.focus();
+    }
+    picker.addEventListener('click', event => {
+      const button = event.target.closest('[data-value]');
+      if (!button) return;
+      field.value = button.dataset.value;
+      updateSummary();
+      closePicker();
+      draw();
+    });
+    picker.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && picker.open) {
+        event.preventDefault();
+        closePicker();
+      }
+    });
+    field.after(picker);
+    updateSummary();
   }
+  document.addEventListener('click', event => {
+    for (const picker of groupSection.querySelectorAll('.color-picker[open]')) {
+      if (!picker.contains(event.target)) picker.open = false;
+    }
+  });
   setColorOptions(mainColor, groupColors[0]);
   setColorOptions(extraColor, '#dc474d');
   const readCount = field => Math.max(0, Math.floor(Number(field.value) || 0));
@@ -178,7 +222,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <label>Количество, шт.<input type="number" min="1" step="1" value="1" data-count aria-label="Количество позиции ${groupId + 1}, шт."></label>
       <label>Общий метраж, м<input type="number" min="0" step="12" value="12" data-metres aria-label="Общий метраж позиции ${groupId + 1}, м"></label>
       <label>Длина отрезка, м<input type="number" min="0.001" step="any" value="12" data-length aria-label="Длина отрезка позиции ${groupId + 1}, м"></label>
-      <label>Цвет трубы<select data-color aria-label="Цвет позиции ${groupId + 1}"></select></label>
+      <div class="color-field">Цвет трубы<select data-color aria-label="Цвет позиции ${groupId + 1}" hidden></select></div>
       <button type="button" aria-label="Удалить позицию ${groupId + 1}">Удалить</button>
       <span class="pipe-overflow" data-overflow role="status"></span>`;
     setOptions(row.querySelector('[data-diameter]'), diameters, 110);
@@ -417,7 +461,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       rows.push(extraCount);
     }
     mainColorKey.style.background = mainColor.value;
-    extraColor.closest('label').hidden = extraCount === 0;
+    extraColor.closest('.color-field').hidden = extraCount === 0;
     const groups = [{diameter,sdr,requested:quantityRequested,loaded:0,color:mainColor.value,
       length:cutLength.valueAsNumber,notice:root.querySelector('[data-main-overflow]')}];
     for (const row of groupList.children) {
