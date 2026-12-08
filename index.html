@@ -223,7 +223,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const fullStagger = box && (bottomCapacity + .5) * diameter <= width;
     const latticeLeft = (width - bottomCapacity * diameter - (fullStagger ? shift : 0)) / 2;
     const quantityRequested = Math.max(0, Math.floor(Number(quantity.value) || 0));
-    const previewHeight = withStakes ? Math.min(2700, stakeHeight + diameter / 2) : 2700;
+    const previewHeight = withStakes ? Math.min(2700, stakeHeight + diameter / 2) : limit;
     const capacities = [];
     for (let row = 0; diameter + row * rise <= previewHeight; row++) {
       const capacity = bottomCapacity - (fullStagger ? 0 : row % 2);
@@ -341,6 +341,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const excess = quantityRequested - loadMax;
     const limitReason = box && norm && norm[0] <= geometryMax
       ? 'Превышена норма из PDF.'
+      : !withStakes ? 'Партия не помещается под борт 600 мм без коников.'
       : 'Партия превышает расчётный лимит укладки.';
     const status = !rows.length ? '—' : box ? `Запас по высоте ${number(-difference)} мм` :
       difference > 0 ? `Выше борта на ${number(difference)} мм` : `До кромки борта ${number(-difference)} мм`;
