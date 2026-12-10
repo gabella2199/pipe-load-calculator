@@ -27,27 +27,32 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   </div>
   <section class="pipe-groups" aria-labelledby="pipe-groups-title">
     <h2 id="pipe-groups-title">Трубы</h2>
+    <div class="pipe-group-list">
     <div class="pipe-group">
       <span class="pipe-group-color" aria-hidden="true"><i class="group-key"></i></span>
-      <label>Диаметр, мм<select name="diameter"></select></label>
-      <label>SDR<select name="sdr"></select></label>
-      <label>Кол-во, шт.<input name="count" type="number" min="1" step="1" value="25"></label>
+      <label>Диаметр, мм<select name="diameter" data-diameter></select></label>
+      <label>SDR<select name="sdr" data-sdr></select></label>
+      <label>Кол-во, шт.<input name="count" data-count type="number" min="1" step="1" value="25"></label>
       <label>Метраж, м<input name="metres" type="number" min="0" step="12" value="300"></label>
-      <label>Отрезок, м<input name="cutLength" type="number" min="0.001" step="any" value="12"></label>
-      <div class="color-field">Цвет<select name="pipeColor" hidden></select></div>
-      <label hidden>Масса 1 м, кг<input data-main-mass type="number" min="0.001" step="any" placeholder="По паспорту"></label>
-      <label class="telescope-badge"><input type="checkbox" data-main-nest> Телескоп <span data-main-telescope></span></label>
+      <label>Отрезок, м<input name="cutLength" data-length type="number" min="0.001" step="any" value="12"></label>
+      <div class="color-field">Цвет<select name="pipeColor" data-color hidden></select></div>
+      <label hidden>Масса 1 м, кг<input data-main-mass data-mass type="number" min="0.001" step="any" placeholder="По паспорту"></label>
+      <label class="telescope-badge"><input type="checkbox" data-nest> Телескоп <span data-telescope></span></label>
       <details class="pipe-details" hidden>
         <summary>Стенка</summary>
         <div class="pipe-detail-fields">
-        <label hidden>Стенка, мм<input data-main-wall type="number" min="0.001" step="any" placeholder="По паспорту"></label>
-        <span class="position-mass" data-main-bore hidden></span>
+        <label hidden>Стенка, мм<input data-main-wall data-wall type="number" min="0.001" step="any" placeholder="По паспорту"></label>
+        <span class="position-mass" data-bore hidden></span>
         </div>
       </details>
-      <span class="position-mass" data-main-position-mass></span>
-      <span class="pipe-overflow" data-main-overflow role="status"></span>
+      <span class="position-mass" data-position-mass></span>
+      <div class="pipe-order" aria-label="Порядок загрузки">
+        <button type="button" data-move-pipe="up" aria-label="Поднять позицию" title="Раньше в укладке">↑</button>
+        <button type="button" data-move-pipe="down" aria-label="Опустить позицию" title="Позже в укладке">↓</button>
+      </div>
+      <span class="pipe-overflow" data-overflow role="status"></span>
     </div>
-    <div class="pipe-group-list"></div>
+    </div>
     <div class="group-actions">
       <button type="button" class="add-pipe-group">+ Добавить трубу</button>
       <div class="color-field extra-color" hidden>Цвет верхнего ряда<select name="extraColor" hidden></select></div>
@@ -96,6 +101,9 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   #pipe-load .pipe-group { display:flex; flex-wrap:wrap; align-items:end; gap:8px 12px; margin-bottom:8px }
   #pipe-load .pipe-groups button { font:inherit; padding:7px 10px; border:1px solid #aaa; border-radius:5px; background:#fff; color:#181818; cursor:pointer }
   #pipe-load .group-key { display:inline-block; width:12px; height:12px; border:1px solid #333; border-radius:50%; margin-right:5px; vertical-align:-1px }
+  #pipe-load .pipe-order { display:flex; gap:3px; align-self:end }
+  #pipe-load .pipe-order button { min-width:25px; min-height:26px; padding:2px 4px; line-height:1 }
+  #pipe-load .pipe-order button:disabled { opacity:.35; cursor:default }
   #pipe-load .position-mass { align-self:end; padding:8px 0; font-size:13px; font-weight:600 }
   #pipe-load .telescope-badge { display:flex; flex-wrap:wrap; align-items:center; gap:4px; align-self:end; padding:7px 9px; border:1px solid #b9cedd; border-radius:5px; background:#eef5fa; color:#17354b; font-size:12px; font-weight:600 }
   #pipe-load .views { display:grid; grid-template-columns:1fr 1fr }
@@ -299,6 +307,19 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   const results = root.querySelector('.results');
   const groupSection = root.querySelector('.pipe-groups');
   const groupList = root.querySelector('.pipe-group-list');
+  groupList.addEventListener('click', event => {
+    const button = event.target.closest('[data-move-pipe]');
+    if (!button) return;
+    const row = button.closest('.pipe-group');
+    const up = button.dataset.movePipe === 'up';
+    const neighbour = up ? row.previousElementSibling : row.nextElementSibling;
+    if (!neighbour) return;
+    if (up) neighbour.before(row);
+    else neighbour.after(row);
+    draw();
+    const focusTarget = button.disabled ? row.querySelector(`[data-move-pipe="${up?'down':'up'}"]`) : button;
+    focusTarget.focus();
+  });
   const groupColors = ['#fff','#94bce2','#efc181','#9dcdac','#c7a9df','#ecc0cd'];
   const palette = [
     ['Белый','#fff'], ['Голубой','#94bce2'], ['Оранжевый','#efc181'],
@@ -307,7 +328,6 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   ];
   const mainColor = root.querySelector('[name=pipeColor]');
   const extraColor = root.querySelector('[name=extraColor]');
-  const mainColorKey = groupSection.querySelector('.group-key');
 
   function setColorOptions(field, selected) {
     field.innerHTML = palette.map(([label,color]) => `<option value="${color}">${label}</option>`).join('');
@@ -379,6 +399,10 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         </div>
       </details>
       <span class="position-mass" data-position-mass></span>
+      <div class="pipe-order" aria-label="Порядок загрузки">
+        <button type="button" data-move-pipe="up" aria-label="Поднять позицию" title="Раньше в укладке">↑</button>
+        <button type="button" data-move-pipe="down" aria-label="Опустить позицию" title="Позже в укладке">↓</button>
+      </div>
       <span class="pipe-overflow" data-overflow role="status"></span>`;
     setOptions(row.querySelector('[data-diameter]'), diameters, 110);
     setOptions(row.querySelector('[data-sdr]'), ratios, 17);
@@ -676,10 +700,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     }
     groupSection.hidden = coils;
     telescopeGap.closest('label').hidden = true;
-    const diameter = Number(diameterField.value);
-    const sdr = Number(sdrField.value);
-    const rise = diameter * Math.sqrt(3) / 2;
-    root.querySelector('header span').textContent = coils ? 'ПНД · Ø110 мм · SDR 17' : `ПНД · Ø${diameter} мм · SDR ${sdr.toLocaleString('ru-RU')}`;
+    if (coils) root.querySelector('header span').textContent = 'ПНД · Ø110 мм · SDR 17';
     diameterField.closest('label').hidden = coils;
     sdrField.closest('label').hidden = coils;
     root.querySelector('.coil-vehicle').hidden = !coils;
@@ -704,6 +725,36 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     }
     stakeHeightField.closest('label').hidden = !withStakes;
     const stakeHeight = stakeHeights[vehicle.value] * 1000;
+    const groups = [];
+    for (const row of groupList.children) {
+      const color = row.querySelector('[data-color]').value;
+      row.querySelector('.group-key').style.background = color;
+      const groupDiameter = Number(row.querySelector('[data-diameter]').value);
+      const groupSdr = Number(row.querySelector('[data-sdr]').value);
+      groups.push({
+        diameter:groupDiameter,
+        sdr:groupSdr,
+        kgPerMetre:massPerMetre(groupDiameter,groupSdr,row.querySelector('[data-mass]')),
+        requested:readCount(row.querySelector('[data-count]')),
+        loaded:0,
+        length:row.querySelector('[data-length]').valueAsNumber,
+        notice:row.querySelector('[data-overflow]'),
+        massLabel:row.querySelector('[data-position-mass]'),
+        allowNesting:row.querySelector('[data-nest]').checked,
+        telescopeLabel:row.querySelector('[data-telescope]'),
+        color
+      });
+      const group = groups.at(-1);
+      group.bore = readBore(group,row.querySelector('[data-wall]'),row.querySelector('[data-bore]'));
+    }
+    for (const row of groupList.children) {
+      row.querySelector('[data-move-pipe="up"]').disabled = !row.previousElementSibling;
+      row.querySelector('[data-move-pipe="down"]').disabled = !row.nextElementSibling;
+    }
+    const {diameter,requested:quantityRequested,color:baseColor} = groups[0];
+    const rise = diameter * Math.sqrt(3) / 2;
+    const first = groups[0];
+    root.querySelector('header span').textContent = groups.length > 1 ? 'ПНД · смешанная партия' : `ПНД · Ø${diameter} мм · SDR ${first.sdr.toLocaleString('ru-RU')}`;
     const pipes = [];
     const rows = [];
     const norm = box ? trailerNorms[diameter] : null;
@@ -712,7 +763,6 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     // The full staggered row may use the side restraint when it fits between the stakes.
     const fullStagger = box && (bottomCapacity + .5) * diameter <= width;
     const latticeLeft = (width - bottomCapacity * diameter - (fullStagger ? shift : 0)) / 2;
-    const quantityRequested = Math.max(0, Math.floor(Number(quantity.value) || 0));
     const previewHeight = withStakes ? Math.min(2700, stakeHeight + diameter / 2) : limit;
     const capacities = [];
     for (let row = 0; diameter + row * rise <= previewHeight; row++) {
@@ -734,7 +784,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const extraCapacity = box && baseRows.length && nextRowHeight <= limit
       ? Math.max(0, baseRows.at(-1) - 1) : 0;
     const loadMax = baseMax + extraCapacity;
-    const mixed = groupList.children.length > 0;
+    const mixed = groups.length > 1;
     let remaining = Math.min(quantityRequested, baseMax);
     for (const [row, capacity] of capacities.entries()) {
       if (remaining <= 0) break;
@@ -758,37 +808,12 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       }
       rows.push(singleExtraCount);
     }
-    mainColorKey.style.background = mainColor.value;
-    const groups = [{diameter,sdr,requested:quantityRequested,loaded:0,color:mainColor.value,
-      length:cutLength.valueAsNumber,kgPerMetre:massPerMetre(diameter,sdr,mainMass),notice:root.querySelector('[data-main-overflow]'),massLabel:root.querySelector('[data-main-position-mass]'),allowNesting:root.querySelector('[data-main-nest]').checked,telescopeLabel:root.querySelector('[data-main-telescope]')}];
-    groups[0].bore = readBore(groups[0],mainWall,root.querySelector('[data-main-bore]'));
-    for (const row of groupList.children) {
-      const color = row.querySelector('[data-color]').value;
-      row.querySelector('.group-key').style.background = color;
-      const groupDiameter = Number(row.querySelector('[data-diameter]').value);
-      const groupSdr = Number(row.querySelector('[data-sdr]').value);
-      groups.push({
-        diameter:groupDiameter,
-        sdr:groupSdr,
-        kgPerMetre:massPerMetre(groupDiameter,groupSdr,row.querySelector('[data-mass]')),
-        requested:readCount(row.querySelector('[data-count]')),
-        loaded:0,
-        length:row.querySelector('[data-length]').valueAsNumber,
-        notice:row.querySelector('[data-overflow]'),
-        massLabel:row.querySelector('[data-position-mass]'),
-        allowNesting:row.querySelector('[data-nest]').checked,
-        telescopeLabel:row.querySelector('[data-telescope]'),
-        color
-      });
-      const group = groups.at(-1);
-      group.bore = readBore(group,row.querySelector('[data-wall]'),row.querySelector('[data-bore]'));
-    }
     const telescoped = groups.some(group => group.allowNesting);
     telescopeGap.closest('label').hidden = !telescoped;
     const gap = telescopeGap.valueAsNumber >= 0 ? telescopeGap.valueAsNumber : Number(telescopeGap.defaultValue);
     const initialLoad = pipes.map(([x,y],index) => {
       const isExtra = index >= baseDrawn;
-      return {x,y,...pipeSpec(groups[0]),isExtra,color:isExtra ? extraColor.value : mainColor.value};
+      return {x,y,...pipeSpec(groups[0]),isExtra,color:isExtra ? extraColor.value : baseColor};
     });
     groups[0].loaded = initialLoad.length;
     const arrangement = mixed
