@@ -23,7 +23,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     <label>Платформа<select name="vehicle"><option value="flat">Длинномер</option><option value="box">Фура</option></select></label>
     <label class="stake"><input name="stakes" type="checkbox" checked> Коники</label>
     <label class="stake"><input name="telescope" type="checkbox"> Телескопирование</label>
-    <label hidden>Зазор по диаметру, мм<input name="telescopeGap" type="number" min="0" step="any" value="0"></label>
+    <label hidden>Зазор по диаметру, мм<input name="telescopeGap" type="number" min="0" step="any" value="20"></label>
     <label>Высота коников, м<input name="stakeHeight" type="number" min="0.001" max="2" step="any" value="1.5"></label>
   </div>
   <section class="pipe-groups" aria-labelledby="pipe-groups-title">
@@ -706,7 +706,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       const group = groups.at(-1);
       group.bore = readBore(group,row.querySelector('[data-wall]'),row.querySelector('[data-bore]'));
     }
-    const gap = Math.max(0,telescopeGap.valueAsNumber || 0);
+    const gap = telescopeGap.valueAsNumber >= 0 ? telescopeGap.valueAsNumber : Number(telescopeGap.defaultValue);
     const arrangement = mixed
       ? layMixed(groups,width,withStakes ? stakeHeight : limit,withStakes,box ? {ceiling:limit,color:extraColor.value} : null,telescope.checked,gap)
       : null;
