@@ -14,7 +14,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
 <body>
 <main>
 <div id="pipe-load">
-  <header><h1>Загрузка труб</h1><span>ПНД · Ø225 мм · SDR 17</span></header>
+  <header><h1>Загрузка труб</h1><span>ПНД · Ø225 мм · SDR 17</span><button type="button" class="print-button">Печать А4</button></header>
   <div class="settings">
     <label>Груз<select name="cargo"><option value="pipes" selected>Отрезки ПНД</option><option value="coils">Бухты Ø110 / SDR 17</option></select></label>
     <span class="coil-vehicle">Фура</span>
@@ -59,6 +59,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   </div>
   <div class="results" aria-live="polite"></div>
 </div>
+<section id="pipe-print" aria-label="Лист загрузки"></section>
 <style>
   #pipe-load { color-scheme:light; color:#181818; background:#fff; border:1px solid #ccc; border-radius:12px; overflow:hidden; font:14px system-ui,sans-serif }
   #pipe-load header { padding:21px 22px; background:#171717; color:white; display:flex; align-items:baseline; flex-wrap:wrap; gap:8px 20px }
@@ -137,6 +138,27 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   #pipe-load .add-pipe-group, #pipe-load [data-remove-pipe] { padding:5px 7px; min-height:30px; font-size:12px }
   #pipe-load .results { gap:5px 18px; padding:8px 15px }
   #pipe-load .views svg { width:100%; height:auto; max-height:225px }
+  #pipe-load .print-button { margin-left:auto; padding:4px 9px; background:#fff; border:1px solid #fff; border-radius:4px; color:#181818; font:inherit; font-size:12px; cursor:pointer }
+  #pipe-print { display:none; box-sizing:border-box; width:190mm; color:#171717; background:#fff; font:11pt system-ui,sans-serif; print-color-adjust:exact; -webkit-print-color-adjust:exact }
+  #pipe-print.print-measure { display:block; position:absolute; left:0; top:0; visibility:hidden; zoom:1!important }
+  #pipe-print h1 { margin:0 0 2mm; font-size:18pt }
+  #pipe-print p { margin:0 0 4mm }
+  #pipe-print table { width:100%; border-collapse:collapse; margin:0; font-size:10pt }
+  #pipe-print th, #pipe-print td { border-bottom:1px solid #bbb; padding:1.5mm 1mm; text-align:left }
+  #pipe-print .print-swatch { display:inline-block; width:2.5mm; height:2.5mm; border:1px solid #333; border-radius:50%; margin-right:1.3mm }
+  #pipe-print .print-diagrams { display:grid; grid-template-columns:1fr 1fr; gap:4mm; margin:4mm 0 2mm }
+  #pipe-print figure { margin:0; min-width:0; border:1px solid #ccc; padding:2mm }
+  #pipe-print figcaption { font-weight:600; font-size:10pt }
+  #pipe-print figure svg { display:block; width:100%; height:52mm; }
+  #pipe-print .print-totals { border-top:1px solid #777; padding-top:3mm; display:flex; flex-wrap:wrap; gap:2mm 9mm; font-size:11pt }
+  #pipe-print .print-totals strong { font-size:13pt }
+  @page { size:A4 portrait; margin:10mm }
+  @media print {
+    html,body,main { margin:0; padding:0; background:white }
+    main { max-width:none }
+    #pipe-load { display:none!important }
+    #pipe-print { display:block; break-inside:avoid }
+  }
   @media(max-width:600px) { #pipe-load .views {grid-template-columns:1fr} #pipe-load section + section {border-left:0;border-top:1px solid #ddd} }
 </style>
 <script>
@@ -183,7 +205,9 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     return standard ?? (manual.valueAsNumber > 0 ? manual.valueAsNumber : undefined);
   }
 
+  let printGroups = [];
   function massSummary(groups) {
+    printGroups = groups;
     function total(countKey) {
       let kg = 0;
       for (const group of groups) {
@@ -632,7 +656,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <span><small>По длине</small><strong>${rows} рядов</strong></span>
       <span><small>Всего</small><strong>${across * rows} бухт на ребре</strong></span>
       <span><small>Габариты на схеме</small><strong>Условные</strong></span>
-      ${massSummary([{requested:across*rows,loaded:across*rows,length:coilLength.valueAsNumber,kgPerMetre:massPerMetre(110,17)}])}`;
+      ${massSummary([{diameter:110,sdr:17,requested:across*rows,loaded:across*rows,length:coilLength.valueAsNumber,kgPerMetre:massPerMetre(110,17),color:'#aaa'}])}`;
   }
 
   function draw() {
@@ -943,6 +967,49 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
        ${excess > 0 ? `<strong class="overload" role="alert">${limitReason} Лишних труб: ${number(excess)} шт.</strong>` : ''}`;
   }
   bindQuantity(quantity,totalMetres,cutLength);
+  function printMass(groups,key) {
+    let kg = 0;
+    for (const group of groups) {
+      if (!group[key]) continue;
+      if (!(group.length > 0 && group.kgPerMetre > 0)) return '—';
+      kg += group[key] * group.length * group.kgPerMetre;
+    }
+    return '≈ ' + number(kg) + ' кг';
+  }
+
+  function buildPrintSheet() {
+    draw();
+    const sheet = document.getElementById('pipe-print');
+    const coils = cargo.value === 'coils';
+    const platform = coils || vehicle.value === 'box' ? 'Фура' : 'Длинномер';
+    const rows = printGroups.map(group => `<tr>
+      <td><i class="print-swatch" style="background:${group.color || '#fff'}"></i>Ø${number(group.diameter)} · SDR ${formatMetres(group.sdr)}</td>
+      <td>${group.length > 0 ? formatMetres(group.length)+' м' : '—'}</td>
+      <td>${number(group.requested)} / ${number(group.loaded)}</td>
+      <td>${group.length > 0 ? formatMetres(group.requested*group.length)+' м' : '—'}</td>
+      <td>${printMass([group],'requested')}</td>
+    </tr>`).join('');
+    const payloadText = payload.valueAsNumber > 0 ? ' · грузоподъёмность '+formatMetres(payload.valueAsNumber)+' т' : '';
+    sheet.innerHTML = `<h1>Лист загрузки труб</h1><p>${platform} · ${coils ? 'бухты ПНД' : 'отрезки ПНД'}${payloadText}</p>
+      <table><thead><tr><th>Труба</th><th>${coils ? 'Длина в бухте' : 'Длина отрезка'}</th>
+        <th>Партия / на схеме, шт.</th><th>Метраж партии</th><th>Масса позиции</th></tr></thead>
+        <tbody>${rows}</tbody></table>
+      <div class="print-diagrams"><figure><figcaption>Строго сзади</figcaption></figure><figure><figcaption>Под 45°</figcaption></figure></div>
+      <div class="print-totals"><span>Масса всей партии <strong>${printMass(printGroups,'requested')}</strong></span>
+        <span>Масса груза на схеме <strong>${printMass(printGroups,'loaded')}</strong></span></div>`;
+    sheet.querySelectorAll('figure').forEach((figure,index) => figure.append(views[index].cloneNode(true)));
+    sheet.classList.add('print-measure');
+    const sheetHeight = sheet.getBoundingClientRect().height;
+    sheet.classList.remove('print-measure');
+    // Fit the content inside the A4 page height after margins and leave rounding room.
+    const availableHeight = 274 * 96 / 25.4;
+    sheet.style.zoom = String(Math.min(1,availableHeight / Math.max(1,sheetHeight)));
+  }
+  root.querySelector('.print-button').addEventListener('click', () => {
+    buildPrintSheet();
+    window.print();
+  });
+  window.addEventListener('beforeprint',buildPrintSheet);
   root.addEventListener('change', draw);
   draw();
 })();
