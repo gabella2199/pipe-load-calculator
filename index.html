@@ -55,6 +55,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     </div>
     <div class="group-actions">
       <button type="button" class="add-pipe-group">+ Добавить трубу</button>
+      <button type="button" class="sort-pipe-groups">По диаметру</button>
       <div class="color-field extra-color" hidden>Цвет верхнего ряда<select name="extraColor" hidden></select></div>
     </div>
   </section>
@@ -143,7 +144,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   #pipe-load .pipe-detail-fields { display:flex; align-items:end; flex-wrap:wrap; gap:6px 12px; padding-bottom:4px }
   #pipe-load .group-actions { display:flex; align-items:end; flex-wrap:wrap; gap:5px 12px; margin-top:6px }
   #pipe-load .extra-color { margin:0 }
-  #pipe-load .add-pipe-group, #pipe-load [data-remove-pipe] { padding:5px 7px; min-height:30px; font-size:12px }
+  #pipe-load .add-pipe-group, #pipe-load .sort-pipe-groups, #pipe-load [data-remove-pipe] { padding:5px 7px; min-height:30px; font-size:12px }
   #pipe-load .results { gap:5px 18px; padding:8px 15px }
   #pipe-load .views svg { width:100%; height:auto; max-height:225px }
   #pipe-load .export-actions { margin-left:auto; display:flex; flex-wrap:wrap; gap:6px }
@@ -309,6 +310,10 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   const groupSection = root.querySelector('.pipe-groups');
   const groupList = root.querySelector('.pipe-group-list');
   let manualOrder = false;
+  root.querySelector('.sort-pipe-groups').addEventListener('click', () => {
+    manualOrder = false;
+    draw();
+  });
   groupList.addEventListener('click', event => {
     const button = event.target.closest('[data-move-pipe]');
     if (!button) return;
