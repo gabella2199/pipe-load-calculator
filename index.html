@@ -394,7 +394,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
 
   function addMixedTopRow(placed, groups, width, stakeHeight, ceiling, color, previewMax) {
     // Only the original exposed pipes can support the extra row.
-    const top = placed.filter(pipe => !placed.some(other =>
+    const top = placed.filter(pipe => !pipe.isExtra && !placed.some(other =>
       other.y > pipe.y + 1e-6 && Math.abs(other.x - pipe.x) < other.radius
       && other.y + other.radius > pipe.y + pipe.radius
     )).sort((left,right) => left.x - right.x);
@@ -420,7 +420,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         if (x < left.x - 1e-6 || x > right.x + 1e-6 || x < radius - 1e-6 || x > width-radius + 1e-6
           || y <= Math.max(stakeHeight,left.y,right.y) + 1e-6 || y + radius > ceiling + 1e-6) continue;
         if (placed.some(pipe => Math.hypot(pipe.x-x,pipe.y-y) < pipe.radius+radius-1e-6)) continue;
-        placed.push({x,y,...pipeSpec(group),color});
+        placed.push({x,y,...pipeSpec(group),color,isExtra:true});
         group.loaded++;
         count++;
         break;
@@ -494,13 +494,14 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     return count;
   }
 
-  function layMixed(groups, width, limit, restrained, extraRow, telescoped, gap) {
-    const placed = [];
+  function layMixed(groups, width, limit, restrained, extraRow, telescoped, gap, initialLoad) {
+    const placed = [...initialLoad];
     const previewMax = 1800;
     let previewLimited = false;
-    const ordered = [...groups].sort((a,b) => b.diameter - a.diameter);
+    let extraCount = placed.filter(pipe => pipe.isExtra).length;
     let nestedCount = 0;
-    for (const group of ordered) {
+    // Preserve the footprint of every earlier position when processing a new one.
+    for (const group of groups) {
       if (telescoped) nestedCount += insertNested(group,placed,gap);
       if (group.loaded >= group.requested) continue;
       const radius = group.diameter / 2;
@@ -511,6 +512,12 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       const centers = new Set([radius, width-radius, width/2]);
       for (const offset of [0, available % group.diameter, radius]) {
         for (let x = radius + offset; x <= width-radius; x += group.diameter) centers.add(x);
+      }
+      for (const pipe of placed) {
+        const reach = radius + pipe.radius;
+        for (const x of [pipe.x-reach,pipe.x+reach]) {
+          if (x >= radius && x <= width-radius) centers.add(x);
+        }
       }
       // Fill tied positions from left to right so rows stay contiguous.
       const lanes = [...centers].sort((left,right) => left-right).map(x => ({x,y:radius}));
@@ -534,10 +541,10 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         group.loaded++;
         raiseLanes(pipe);
       }
+      if (extraRow && !previewLimited && group.loaded < group.requested) {
+        extraCount += addMixedTopRow(placed,[group],width,limit,extraRow.ceiling,extraRow.color,previewMax);
+      }
     }
-    const extraCount = extraRow && !previewLimited && groups.some(group => group.loaded < group.requested)
-      ? addMixedTopRow(placed,groups,width,limit,extraRow.ceiling,extraRow.color,previewMax) : 0;
-    if (telescoped && extraCount) for (const group of ordered) nestedCount += insertNested(group,placed,gap);
     return {placed,previewLimited,extraCount,nestedCount};
   }
   const number = value => new Intl.NumberFormat('ru-RU').format(Math.round(value));
@@ -672,7 +679,6 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const diameter = Number(diameterField.value);
     const sdr = Number(sdrField.value);
     const rise = diameter * Math.sqrt(3) / 2;
-    const innerRatio = 1 - 2 / sdr;
     root.querySelector('header span').textContent = coils ? 'ПНД · Ø110 мм · SDR 17' : `ПНД · Ø${diameter} мм · SDR ${sdr.toLocaleString('ru-RU')}`;
     diameterField.closest('label').hidden = coils;
     sdrField.closest('label').hidden = coils;
@@ -729,7 +735,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       ? Math.max(0, baseRows.at(-1) - 1) : 0;
     const loadMax = baseMax + extraCapacity;
     const mixed = groupList.children.length > 0;
-    let remaining = mixed ? 0 : Math.min(quantityRequested, baseMax);
+    let remaining = Math.min(quantityRequested, baseMax);
     for (const [row, capacity] of capacities.entries()) {
       if (remaining <= 0) break;
       const offset = row % 2 * shift;
@@ -742,7 +748,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       remaining -= count;
     }
     const baseDrawn = pipes.length;
-    const singleExtraCount = mixed ? 0 : Math.min(extraCapacity, Math.max(0, quantityRequested - baseMax));
+    const singleExtraCount = Math.min(extraCapacity, Math.max(0, quantityRequested - baseMax));
     if (singleExtraCount) {
       const first = baseDrawn - rows.at(-1) + Math.floor((extraCapacity - singleExtraCount) / 2);
       for (let i = first; i < first + singleExtraCount; i++) {
@@ -780,16 +786,18 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const telescoped = groups.some(group => group.allowNesting);
     telescopeGap.closest('label').hidden = !telescoped;
     const gap = telescopeGap.valueAsNumber >= 0 ? telescopeGap.valueAsNumber : Number(telescopeGap.defaultValue);
+    const initialLoad = pipes.map(([x,y],index) => {
+      const isExtra = index >= baseDrawn;
+      return {x,y,...pipeSpec(groups[0]),isExtra,color:isExtra ? extraColor.value : mainColor.value};
+    });
+    groups[0].loaded = initialLoad.length;
     const arrangement = mixed
-      ? layMixed(groups,width,withStakes ? stakeHeight : limit,withStakes,box ? {ceiling:limit,color:extraColor.value} : null,telescoped,gap)
+      ? layMixed(groups.slice(1),width,withStakes ? stakeHeight : limit,withStakes,box ? {ceiling:limit,color:extraColor.value} : null,telescoped,gap,initialLoad)
       : null;
     const extraCount = arrangement?.extraCount ?? singleExtraCount;
     extraColor.closest('.color-field').hidden = extraCount === 0;
     const extraNotice = extraCount ? `<strong class="extra-row"><i class="group-key" style="background:${extraColor.value}"></i>Дополнительный ряд в ложбинах · ${number(extraCount)} шт.</strong>` : '';
-    const load = mixed ? arrangement.placed : pipes.map(([x,y], index) => ({
-      x,y,radius:diameter/2,ratio:telescoped && groups[0].bore != null ? groups[0].bore/diameter : innerRatio,color:index >= baseDrawn ? extraColor.value : mainColor.value
-    }));
-    if (!mixed) groups[0].loaded = load.length;
+    const load = arrangement?.placed ?? initialLoad;
     for (const group of groups) {
       const details = [];
       if (group.nested) details.push(`${number(group.nested)} внутри`);
