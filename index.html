@@ -22,7 +22,6 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     <label>Грузоподъёмность, т<input name="payloadTonnes" type="number" min="0.001" step="any" placeholder="По машине"></label>
     <label>Платформа<select name="vehicle"><option value="flat">Длинномер</option><option value="box">Фура</option></select></label>
     <label class="stake"><input name="stakes" type="checkbox" checked> Коники</label>
-    <label class="stake"><input name="telescope" type="checkbox"> Телескопирование</label>
     <label hidden>Зазор по диаметру, мм<input name="telescopeGap" type="number" min="0" step="any" value="20"></label>
     <label>Высота коников, м<input name="stakeHeight" type="number" min="0.001" max="2" step="any" value="1.5"></label>
   </div>
@@ -39,7 +38,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <label hidden>Масса 1 м, кг<input data-main-mass type="number" min="0.001" step="any" placeholder="По паспорту"></label>
       <label hidden>Стенка, мм<input data-main-wall type="number" min="0.001" step="any" placeholder="По паспорту"></label>
       <span class="position-mass" data-main-bore hidden></span>
-      <label class="telescope-badge" hidden><input type="checkbox" data-main-nest checked> Телескопирование <span data-main-telescope></span></label>
+      <label class="telescope-badge"><input type="checkbox" data-main-nest> Телескопирование <span data-main-telescope></span></label>
       <span class="position-mass" data-main-position-mass></span>
       <span class="pipe-overflow" data-main-overflow role="status"></span>
     </div>
@@ -112,7 +111,6 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
 (() => {
   const root = document.getElementById('pipe-load');
   const cargo = root.querySelector('[name=cargo]');
-  const telescope = root.querySelector('[name=telescope]');
   const telescopeGap = root.querySelector('[name=telescopeGap]');
   const mainWall = root.querySelector('[data-main-wall]');
   for (const field of [telescopeGap,mainWall]) field.addEventListener('input',draw);
@@ -320,7 +318,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <label hidden>Масса 1 м, кг<input data-mass type="number" min="0.001" step="any" placeholder="По паспорту" aria-label="Масса одного метра позиции ${groupId + 1}, кг"></label>
       <label hidden>Стенка, мм<input data-wall type="number" min="0.001" step="any" placeholder="По паспорту"></label>
       <span class="position-mass" data-bore hidden></span>
-      <label class="telescope-badge" hidden><input type="checkbox" data-nest checked> Телескопирование <span data-telescope></span></label>
+      <label class="telescope-badge"><input type="checkbox" data-nest> Телескопирование <span data-telescope></span></label>
       <span class="position-mass" data-position-mass></span>
       <span class="pipe-overflow" data-overflow role="status"></span>`;
     setOptions(row.querySelector('[data-diameter]'), diameters, 110);
@@ -393,8 +391,9 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
 
   function readBore(group,field,label) {
     const {diameter,sdr} = group;
-    field.closest('label').hidden = !telescope.checked;
-    label.hidden = !telescope.checked;
+    field.closest('label').hidden = !group.allowNesting;
+    label.hidden = !group.allowNesting;
+    if (!group.allowNesting) return null;
     const key = `${diameter}/${sdr}`;
     if (field.dataset.size !== key) {
       field.dataset.size = key;
@@ -607,8 +606,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       payload.value = vehiclePayloads[payloadPlatform];
     }
     groupSection.hidden = coils;
-    telescope.closest('label').hidden = coils;
-    telescopeGap.closest('label').hidden = coils || !telescope.checked;
+    telescopeGap.closest('label').hidden = true;
     const diameter = Number(diameterField.value);
     const sdr = Number(sdrField.value);
     const rise = diameter * Math.sqrt(3) / 2;
@@ -717,27 +715,24 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       const group = groups.at(-1);
       group.bore = readBore(group,row.querySelector('[data-wall]'),row.querySelector('[data-bore]'));
     }
+    const telescoped = groups.some(group => group.allowNesting);
+    telescopeGap.closest('label').hidden = !telescoped;
     const gap = telescopeGap.valueAsNumber >= 0 ? telescopeGap.valueAsNumber : Number(telescopeGap.defaultValue);
     const arrangement = mixed
-      ? layMixed(groups,width,withStakes ? stakeHeight : limit,withStakes,box ? {ceiling:limit,color:extraColor.value} : null,telescope.checked,gap)
+      ? layMixed(groups,width,withStakes ? stakeHeight : limit,withStakes,box ? {ceiling:limit,color:extraColor.value} : null,telescoped,gap)
       : null;
     const extraCount = arrangement?.extraCount ?? singleExtraCount;
     extraColor.closest('.color-field').hidden = extraCount === 0;
     const extraNotice = extraCount ? `<strong class="extra-row"><i class="group-key" style="background:${extraColor.value}"></i>Дополнительный ряд в ложбинах · ${number(extraCount)} шт.</strong>` : '';
     const load = mixed ? arrangement.placed : pipes.map(([x,y], index) => ({
-      x,y,radius:diameter/2,ratio:telescope.checked && groups[0].bore != null ? groups[0].bore/diameter : innerRatio,color:index >= baseDrawn ? extraColor.value : mainColor.value
+      x,y,radius:diameter/2,ratio:telescoped && groups[0].bore != null ? groups[0].bore/diameter : innerRatio,color:index >= baseDrawn ? extraColor.value : mainColor.value
     }));
     if (!mixed) groups[0].loaded = load.length;
     for (const group of groups) {
-      group.telescopeLabel.closest('label').hidden = !telescope.checked;
-      if (telescope.checked) {
-        const nested = group.nested ?? 0;
-        const hosts = group.hosts ?? 0;
-        const details = [];
-        if (nested) details.push(`вложено ${number(nested)} шт.`);
-        if (hosts) details.push(`служат оболочкой ${number(hosts)} шт.`);
-        group.telescopeLabel.textContent = '· ' + (group.allowNesting ? details.join(' · ') || 'нет вложений' : 'грузить отдельно');
-      }
+      const details = [];
+      if (group.nested) details.push(`вложено ${number(group.nested)} шт.`);
+      if (group.hosts) details.push(`служат оболочкой ${number(group.hosts)} шт.`);
+      group.telescopeLabel.textContent = '· ' + (group.allowNesting ? details.join(' · ') || 'нет вложений' : 'грузить отдельно');
       const mass = group.requested === 0 ? 0 :
         group.kgPerMetre > 0 && group.length > 0 ? group.requested * group.length * group.kgPerMetre : null;
       group.massLabel.textContent = mass === null ? 'Масса: —' : `Масса: ≈ ${number(mass)} кг`;
@@ -860,7 +855,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     if (mixed) {
       const requested = groups.reduce((sum,group) => sum + group.requested,0);
       const compatible = new Set();
-      if (telescope.checked) for (const outer of groups) {
+      if (telescoped) for (const outer of groups) {
         for (const inner of groups) {
           if (!outer.requested || !inner.requested || !fitsInside(pipeSpec(inner),outer,gap)) continue;
           const label = group => `Ø${group.diameter} SDR ${group.sdr.toLocaleString('ru-RU')}`;
@@ -870,11 +865,11 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       const loaded = groups.reduce((sum,group) => sum + group.loaded,0);
       const excess = requested - loaded;
       results.innerHTML = `<span><small>На схеме</small><strong>${number(loaded)} из ${number(requested)} шт.</strong></span>
-        ${telescope.checked ? `<span><small>Труб внутри других труб</small><strong>${number(arrangement.nestedCount)} шт.</strong></span>` : ''}
+        ${telescoped ? `<span><small>Труб внутри других труб</small><strong>${number(arrangement.nestedCount)} шт.</strong></span>` : ''}
         <span><small>Высота без подкладок</small><strong>${number(height)} мм</strong></span>
         ${groups.map(group => `<span><small><i class="group-key" style="background:${group.color}"></i>Ø${group.diameter} · SDR ${group.sdr.toLocaleString('ru-RU')}</small>
           <strong>${number(group.loaded)} из ${number(group.requested)} шт.${group.length >= 0.001 ? ' · ' + formatMetres(group.loaded * group.length) + ' м' : ''}</strong></span>`).join('')}
-        ${telescope.checked ? `<span><small>Подходящие пары и зазор по диаметру</small><strong>${[...compatible].join(' · ') || 'Подходящих пар по введённым размерам нет'}</strong></span>` : ''}
+        ${telescoped ? `<span><small>Подходящие пары и зазор по диаметру</small><strong>${[...compatible].join(' · ') || 'Подходящих пар по введённым размерам нет'}</strong></span>` : ''}
         ${massSummary(groups)}
         ${extraNotice}
         ${excess > 0 ? `<strong class="overload" role="alert">${arrangement.previewLimited ? 'Достигнут предел отображения схемы.' : 'Остаток при этой раскладке.'} Не показано: ${number(excess)} шт.</strong>` : ''}`;
