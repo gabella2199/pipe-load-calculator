@@ -39,6 +39,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <label hidden>Масса 1 м, кг<input data-main-mass type="number" min="0.001" step="any" placeholder="По паспорту"></label>
       <label hidden>Стенка, мм<input data-main-wall type="number" min="0.001" step="any" placeholder="По паспорту"></label>
       <span class="position-mass" data-main-bore hidden></span>
+      <span class="telescope-badge" data-main-telescope hidden></span>
       <span class="position-mass" data-main-position-mass></span>
       <span class="pipe-overflow" data-main-overflow role="status"></span>
     </div>
@@ -92,6 +93,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   #pipe-load .load-mass { display:flex; align-items:baseline; flex-wrap:wrap; gap:7px 18px; padding:14px 22px; border-bottom:1px solid #ddd }
   #pipe-load .load-mass strong { color:#111; font-size:clamp(23px,4vw,34px); font-variant-numeric:tabular-nums }
   #pipe-load .position-mass { align-self:end; padding:8px 0; font-size:13px; font-weight:600 }
+  #pipe-load .telescope-badge { align-self:end; padding:7px 9px; border:1px solid #b9cedd; border-radius:5px; background:#eef5fa; color:#17354b; font-size:12px; font-weight:600 }
   #pipe-load .views { display:grid; grid-template-columns:1fr 1fr }
   #pipe-load section { min-width:0; padding:16px 14px 3px; background:radial-gradient(#dedede 1px,white 1px) 0 0/12px 12px }
   #pipe-load section + section { border-left:1px solid #ddd }
@@ -318,6 +320,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <label hidden>Масса 1 м, кг<input data-mass type="number" min="0.001" step="any" placeholder="По паспорту" aria-label="Масса одного метра позиции ${groupId + 1}, кг"></label>
       <label hidden>Стенка, мм<input data-wall type="number" min="0.001" step="any" placeholder="По паспорту"></label>
       <span class="position-mass" data-bore hidden></span>
+      <span class="telescope-badge" data-telescope hidden></span>
       <span class="position-mass" data-position-mass></span>
       <span class="pipe-overflow" data-overflow role="status"></span>`;
     setOptions(row.querySelector('[data-diameter]'), diameters, 110);
@@ -410,7 +413,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   }
 
   function pipeSpec(group) {
-    return {radius:group.diameter / 2,ratio:group.bore == null ? 1-2/group.sdr : group.bore/group.diameter,color:group.color,length:group.length,bore:group.bore};
+    return {radius:group.diameter / 2,ratio:group.bore == null ? 1-2/group.sdr : group.bore/group.diameter,color:group.color,length:group.length,bore:group.bore,group};
   }
 
   function insertNested(group, placed, gap) {
@@ -421,7 +424,12 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       return pipe;
     }).filter(pipe => fitsInside(inner,pipe,gap)).sort((a,b) => a.radius - b.radius);
     const count = Math.min(hosts.length, group.requested - group.loaded);
-    for (let index = 0; index < count; index++) hosts[index].inner = {...inner};
+    for (let index = 0; index < count; index++) {
+      const host = hosts[index];
+      host.inner = {...inner};
+      host.group.hosts = (host.group.hosts ?? 0) + 1;
+    }
+    group.nested = (group.nested ?? 0) + count;
     group.loaded += count;
     return count;
   }
@@ -685,7 +693,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     }
     mainColorKey.style.background = mainColor.value;
     const groups = [{diameter,sdr,requested:quantityRequested,loaded:0,color:mainColor.value,
-      length:cutLength.valueAsNumber,kgPerMetre:massPerMetre(diameter,sdr,mainMass),notice:root.querySelector('[data-main-overflow]'),massLabel:root.querySelector('[data-main-position-mass]')}];
+      length:cutLength.valueAsNumber,kgPerMetre:massPerMetre(diameter,sdr,mainMass),notice:root.querySelector('[data-main-overflow]'),massLabel:root.querySelector('[data-main-position-mass]'),telescopeLabel:root.querySelector('[data-main-telescope]')}];
     groups[0].bore = readBore(groups[0],mainWall,root.querySelector('[data-main-bore]'));
     for (const row of groupList.children) {
       const color = row.querySelector('[data-color]').value;
@@ -701,6 +709,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         length:row.querySelector('[data-length]').valueAsNumber,
         notice:row.querySelector('[data-overflow]'),
         massLabel:row.querySelector('[data-position-mass]'),
+        telescopeLabel:row.querySelector('[data-telescope]'),
         color
       });
       const group = groups.at(-1);
@@ -718,6 +727,15 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     }));
     if (!mixed) groups[0].loaded = load.length;
     for (const group of groups) {
+      group.telescopeLabel.hidden = !telescope.checked;
+      if (telescope.checked) {
+        const nested = group.nested ?? 0;
+        const hosts = group.hosts ?? 0;
+        const details = [];
+        if (nested) details.push(`вложено ${number(nested)} шт.`);
+        if (hosts) details.push(`служат оболочкой ${number(hosts)} шт.`);
+        group.telescopeLabel.textContent = 'Телескопирование · ' + (details.join(' · ') || 'нет вложений');
+      }
       const mass = group.requested === 0 ? 0 :
         group.kgPerMetre > 0 && group.length > 0 ? group.requested * group.length * group.kgPerMetre : null;
       group.massLabel.textContent = mass === null ? 'Масса: —' : `Масса: ≈ ${number(mass)} кг`;
@@ -780,9 +798,17 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       }
       for (const outer of load) {
         const center = project(outer.x,outer.y);
+        if (!outer.inner) {
+          const rx = outer.radius * sx, ry = outer.radius * scale;
+          shapes += circle(center,rx,ry,'#161616') + circle(center,rx*outer.ratio,ry*outer.ratio,outer.color);
+          continue;
+        }
         for (let pipe = outer; pipe; pipe = pipe.inner) {
+          const [x,y] = center;
           const rx = pipe.radius * sx, ry = pipe.radius * scale;
-          shapes += circle(center,rx,ry,'#161616') + circle(center,rx*pipe.ratio,ry*pipe.ratio,pipe.color);
+          const stroke = Math.min(.65,rx*(1-pipe.ratio)*.45);
+          shapes += `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${pipe.color}" stroke="#303030" stroke-width="${stroke}"/>
+            <ellipse cx="${x}" cy="${y}" rx="${rx*pipe.ratio}" ry="${ry*pipe.ratio}" fill="#fff" stroke="#303030" stroke-width="${stroke}"/>`;
         }
       }
       if (angled && !box) {
