@@ -39,7 +39,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <label hidden>Масса 1 м, кг<input data-main-mass type="number" min="0.001" step="any" placeholder="По паспорту"></label>
       <label hidden>Стенка, мм<input data-main-wall type="number" min="0.001" step="any" placeholder="По паспорту"></label>
       <span class="position-mass" data-main-bore hidden></span>
-      <span class="telescope-badge" data-main-telescope hidden></span>
+      <label class="telescope-badge" hidden><input type="checkbox" data-main-nest checked> Телескопирование <span data-main-telescope></span></label>
       <span class="position-mass" data-main-position-mass></span>
       <span class="pipe-overflow" data-main-overflow role="status"></span>
     </div>
@@ -93,7 +93,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   #pipe-load .load-mass { display:flex; align-items:baseline; flex-wrap:wrap; gap:7px 18px; padding:14px 22px; border-bottom:1px solid #ddd }
   #pipe-load .load-mass strong { color:#111; font-size:clamp(23px,4vw,34px); font-variant-numeric:tabular-nums }
   #pipe-load .position-mass { align-self:end; padding:8px 0; font-size:13px; font-weight:600 }
-  #pipe-load .telescope-badge { align-self:end; padding:7px 9px; border:1px solid #b9cedd; border-radius:5px; background:#eef5fa; color:#17354b; font-size:12px; font-weight:600 }
+  #pipe-load .telescope-badge { display:flex; flex-wrap:wrap; align-items:center; gap:4px; align-self:end; padding:7px 9px; border:1px solid #b9cedd; border-radius:5px; background:#eef5fa; color:#17354b; font-size:12px; font-weight:600 }
   #pipe-load .views { display:grid; grid-template-columns:1fr 1fr }
   #pipe-load section { min-width:0; padding:16px 14px 3px; background:radial-gradient(#dedede 1px,white 1px) 0 0/12px 12px }
   #pipe-load section + section { border-left:1px solid #ddd }
@@ -320,7 +320,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <label hidden>Масса 1 м, кг<input data-mass type="number" min="0.001" step="any" placeholder="По паспорту" aria-label="Масса одного метра позиции ${groupId + 1}, кг"></label>
       <label hidden>Стенка, мм<input data-wall type="number" min="0.001" step="any" placeholder="По паспорту"></label>
       <span class="position-mass" data-bore hidden></span>
-      <span class="telescope-badge" data-telescope hidden></span>
+      <label class="telescope-badge" hidden><input type="checkbox" data-nest checked> Телескопирование <span data-telescope></span></label>
       <span class="position-mass" data-position-mass></span>
       <span class="pipe-overflow" data-overflow role="status"></span>`;
     setOptions(row.querySelector('[data-diameter]'), diameters, 110);
@@ -408,7 +408,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   }
 
   function fitsInside(inner,outer,gap) {
-    return inner.length > 0 && inner.length <= outer.length && outer.bore != null
+    return inner.group.allowNesting && (outer.group ?? outer).allowNesting
+      && inner.length > 0 && inner.length <= outer.length && outer.bore != null
       && outer.bore > 2*inner.radius && outer.bore - 2*inner.radius >= gap - 1e-8;
   }
 
@@ -693,7 +694,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     }
     mainColorKey.style.background = mainColor.value;
     const groups = [{diameter,sdr,requested:quantityRequested,loaded:0,color:mainColor.value,
-      length:cutLength.valueAsNumber,kgPerMetre:massPerMetre(diameter,sdr,mainMass),notice:root.querySelector('[data-main-overflow]'),massLabel:root.querySelector('[data-main-position-mass]'),telescopeLabel:root.querySelector('[data-main-telescope]')}];
+      length:cutLength.valueAsNumber,kgPerMetre:massPerMetre(diameter,sdr,mainMass),notice:root.querySelector('[data-main-overflow]'),massLabel:root.querySelector('[data-main-position-mass]'),allowNesting:root.querySelector('[data-main-nest]').checked,telescopeLabel:root.querySelector('[data-main-telescope]')}];
     groups[0].bore = readBore(groups[0],mainWall,root.querySelector('[data-main-bore]'));
     for (const row of groupList.children) {
       const color = row.querySelector('[data-color]').value;
@@ -709,6 +710,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         length:row.querySelector('[data-length]').valueAsNumber,
         notice:row.querySelector('[data-overflow]'),
         massLabel:row.querySelector('[data-position-mass]'),
+        allowNesting:row.querySelector('[data-nest]').checked,
         telescopeLabel:row.querySelector('[data-telescope]'),
         color
       });
@@ -727,14 +729,14 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     }));
     if (!mixed) groups[0].loaded = load.length;
     for (const group of groups) {
-      group.telescopeLabel.hidden = !telescope.checked;
+      group.telescopeLabel.closest('label').hidden = !telescope.checked;
       if (telescope.checked) {
         const nested = group.nested ?? 0;
         const hosts = group.hosts ?? 0;
         const details = [];
         if (nested) details.push(`вложено ${number(nested)} шт.`);
         if (hosts) details.push(`служат оболочкой ${number(hosts)} шт.`);
-        group.telescopeLabel.textContent = 'Телескопирование · ' + (details.join(' · ') || 'нет вложений');
+        group.telescopeLabel.textContent = '· ' + (group.allowNesting ? details.join(' · ') || 'нет вложений' : 'грузить отдельно');
       }
       const mass = group.requested === 0 ? 0 :
         group.kgPerMetre > 0 && group.length > 0 ? group.requested * group.length * group.kgPerMetre : null;
