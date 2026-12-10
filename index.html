@@ -22,8 +22,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     <label>Грузоподъёмность, т<input name="payloadTonnes" type="number" min="0.001" step="any" placeholder="По машине"></label>
     <label>Платформа<select name="vehicle"><option value="flat">Длинномер</option><option value="box">Фура</option></select></label>
     <label class="stake"><input name="stakes" type="checkbox" checked> Коники</label>
-    <label hidden>Зазор по диаметру, мм<input name="telescopeGap" type="number" min="0" step="any" value="20"></label>
     <label>Высота коников, м<input name="stakeHeight" type="number" min="0.001" max="2" step="any" value="1.5"></label>
+    <label hidden>Зазор по диаметру, мм<input name="telescopeGap" type="number" min="0" step="any" value="20"></label>
   </div>
   <section class="pipe-groups" aria-labelledby="pipe-groups-title">
     <h2 id="pipe-groups-title">Трубы</h2>
@@ -31,20 +31,27 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <span class="pipe-group-color" aria-hidden="true"><i class="group-key"></i></span>
       <label>Диаметр, мм<select name="diameter"></select></label>
       <label>SDR<select name="sdr"></select></label>
-      <label>Количество, шт.<input name="count" type="number" min="1" step="1" value="25"></label>
-      <label>Общий метраж, м<input name="metres" type="number" min="0" step="12" value="300"></label>
-      <label>Длина отрезка, м<input name="cutLength" type="number" min="0.001" step="any" value="12"></label>
-      <div class="color-field">Цвет трубы<select name="pipeColor" hidden></select></div>
+      <label>Кол-во, шт.<input name="count" type="number" min="1" step="1" value="25"></label>
+      <label>Метраж, м<input name="metres" type="number" min="0" step="12" value="300"></label>
+      <label>Отрезок, м<input name="cutLength" type="number" min="0.001" step="any" value="12"></label>
+      <div class="color-field">Цвет<select name="pipeColor" hidden></select></div>
       <label hidden>Масса 1 м, кг<input data-main-mass type="number" min="0.001" step="any" placeholder="По паспорту"></label>
-      <label hidden>Стенка, мм<input data-main-wall type="number" min="0.001" step="any" placeholder="По паспорту"></label>
-      <span class="position-mass" data-main-bore hidden></span>
-      <label class="telescope-badge"><input type="checkbox" data-main-nest> Телескопирование <span data-main-telescope></span></label>
+      <label class="telescope-badge"><input type="checkbox" data-main-nest> Телескоп <span data-main-telescope></span></label>
+      <details class="pipe-details" hidden>
+        <summary>Стенка</summary>
+        <div class="pipe-detail-fields">
+        <label hidden>Стенка, мм<input data-main-wall type="number" min="0.001" step="any" placeholder="По паспорту"></label>
+        <span class="position-mass" data-main-bore hidden></span>
+        </div>
+      </details>
       <span class="position-mass" data-main-position-mass></span>
       <span class="pipe-overflow" data-main-overflow role="status"></span>
     </div>
     <div class="pipe-group-list"></div>
-    <div class="color-field extra-color" hidden>Цвет дополнительного ряда<select name="extraColor" hidden></select></div>
-    <button type="button" class="add-pipe-group">+ Добавить тип трубы</button>
+    <div class="group-actions">
+      <button type="button" class="add-pipe-group">+ Добавить трубу</button>
+      <div class="color-field extra-color" hidden>Цвет верхнего ряда<select name="extraColor" hidden></select></div>
+    </div>
   </section>
   <div class="views">
     <section><h2>Строго сзади</h2><svg viewBox="0 0 370 250" role="img" aria-label="Поперечное сечение загрузки"></svg></section>
@@ -91,7 +98,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   #pipe-load .position-mass { align-self:end; padding:8px 0; font-size:13px; font-weight:600 }
   #pipe-load .telescope-badge { display:flex; flex-wrap:wrap; align-items:center; gap:4px; align-self:end; padding:7px 9px; border:1px solid #b9cedd; border-radius:5px; background:#eef5fa; color:#17354b; font-size:12px; font-weight:600 }
   #pipe-load .views { display:grid; grid-template-columns:1fr 1fr }
-  #pipe-load section { min-width:0; padding:16px 14px 3px; background:radial-gradient(#dedede 1px,white 1px) 0 0/12px 12px }
+  #pipe-load .views section { min-width:0; padding:8px 12px 3px; background:radial-gradient(#dedede 1px,white 1px) 0 0/12px 12px }
   #pipe-load section + section { border-left:1px solid #ddd }
   #pipe-load h2 { margin:0 0 4px; font-size:14px }
   #pipe-load svg { display:block; width:100%; height:auto }
@@ -102,6 +109,34 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   #pipe-load .pipe-overflow:empty { display:none }
   #pipe-load .overload { flex:1 0 100%; color:#aa1c22; background:#fff1f1; border-left:3px solid #aa1c22; padding:9px 11px; box-sizing:border-box }
   #pipe-load small { color:#555 }
+  #pipe-load header { padding:10px 15px; gap:4px 12px }
+  #pipe-load h1 { font-size:19px }
+  #pipe-load .settings { gap:6px 10px; padding:8px 15px }
+  #pipe-load label, #pipe-load .color-field { gap:3px; font-size:11px }
+  #pipe-load select, #pipe-load input[type=number] { box-sizing:border-box; padding:4px 5px; height:30px; font-size:13px }
+  #pipe-load input[type=number] { width:72px }
+  #pipe-load .stake { min-height:30px }
+  #pipe-load .pipe-groups { padding:8px 15px }
+  #pipe-load .pipe-groups h2 { margin-bottom:3px }
+  #pipe-load .pipe-group { gap:5px 8px; padding:5px 0 6px; margin:0; border-bottom:1px solid #e5e5e5 }
+  #pipe-load .pipe-group > label:nth-child(2) { width:74px }
+  #pipe-load .pipe-group > label:nth-child(3) { width:58px }
+  #pipe-load .pipe-group-color { width:13px; height:30px }
+  #pipe-load .color-picker { min-width:48px }
+  #pipe-load .color-picker summary { min-height:30px; gap:6px; padding:5px 7px }
+  #pipe-load .color-picker .group-key { width:13px; height:13px }
+  #pipe-load .position-mass { padding:6px 0; white-space:nowrap; font-size:12px }
+  #pipe-load .telescope-badge { padding:4px 5px; min-height:30px; box-sizing:border-box; font-size:11px }
+  #pipe-load .telescope-badge input { margin:0 2px 0 0 }
+  #pipe-load .pipe-details { align-self:end; font-size:12px }
+  #pipe-load .pipe-details summary { cursor:pointer; padding:6px 3px }
+  #pipe-load .pipe-details[open] { flex-basis:100%; padding-left:20px }
+  #pipe-load .pipe-detail-fields { display:flex; align-items:end; flex-wrap:wrap; gap:6px 12px; padding-bottom:4px }
+  #pipe-load .group-actions { display:flex; align-items:end; flex-wrap:wrap; gap:5px 12px; margin-top:6px }
+  #pipe-load .extra-color { margin:0 }
+  #pipe-load .add-pipe-group, #pipe-load [data-remove-pipe] { padding:5px 7px; min-height:30px; font-size:12px }
+  #pipe-load .results { gap:5px 18px; padding:8px 15px }
+  #pipe-load .views svg { width:100%; height:auto; max-height:225px }
   @media(max-width:600px) { #pipe-load .views {grid-template-columns:1fr} #pipe-load section + section {border-left:0;border-top:1px solid #ddd} }
 </style>
 <script>
@@ -305,15 +340,20 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     row.dataset.color = groupColors[((groupId - 1) % (groupColors.length - 1)) + 1];
     row.innerHTML = `<span class="pipe-group-color" aria-hidden="true"><i class="group-key" style="background:${row.dataset.color}"></i></span><label>Диаметр, мм<select data-diameter aria-label="Диаметр позиции ${groupId + 1}, мм"></select></label>
       <label>SDR<select data-sdr aria-label="SDR позиции ${groupId + 1}"></select></label>
-      <label>Количество, шт.<input type="number" min="1" step="1" value="1" data-count aria-label="Количество позиции ${groupId + 1}, шт."></label>
-      <label>Общий метраж, м<input type="number" min="0" step="12" value="12" data-metres aria-label="Общий метраж позиции ${groupId + 1}, м"></label>
-      <label>Длина отрезка, м<input type="number" min="0.001" step="any" value="12" data-length aria-label="Длина отрезка позиции ${groupId + 1}, м"></label>
-      <div class="color-field">Цвет трубы<select data-color aria-label="Цвет позиции ${groupId + 1}" hidden></select></div>
+      <label>Кол-во, шт.<input type="number" min="1" step="1" value="1" data-count aria-label="Количество позиции ${groupId + 1}, шт."></label>
+      <label>Метраж, м<input type="number" min="0" step="12" value="12" data-metres aria-label="Общий метраж позиции ${groupId + 1}, м"></label>
+      <label>Отрезок, м<input type="number" min="0.001" step="any" value="12" data-length aria-label="Длина отрезка позиции ${groupId + 1}, м"></label>
+      <div class="color-field">Цвет<select data-color aria-label="Цвет позиции ${groupId + 1}" hidden></select></div>
       <button type="button" data-remove-pipe aria-label="Удалить позицию ${groupId + 1}">Удалить</button>
       <label hidden>Масса 1 м, кг<input data-mass type="number" min="0.001" step="any" placeholder="По паспорту" aria-label="Масса одного метра позиции ${groupId + 1}, кг"></label>
-      <label hidden>Стенка, мм<input data-wall type="number" min="0.001" step="any" placeholder="По паспорту"></label>
-      <span class="position-mass" data-bore hidden></span>
-      <label class="telescope-badge"><input type="checkbox" data-nest> Телескопирование <span data-telescope></span></label>
+      <label class="telescope-badge"><input type="checkbox" data-nest> Телескоп <span data-telescope></span></label>
+      <details class="pipe-details" hidden>
+        <summary>Стенка</summary>
+        <div class="pipe-detail-fields">
+        <label hidden>Стенка, мм<input data-wall type="number" min="0.001" step="any" placeholder="По паспорту"></label>
+        <span class="position-mass" data-bore hidden></span>
+        </div>
+      </details>
       <span class="position-mass" data-position-mass></span>
       <span class="pipe-overflow" data-overflow role="status"></span>`;
     setOptions(row.querySelector('[data-diameter]'), diameters, 110);
@@ -386,8 +426,9 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
 
   function readBore(group,field,label) {
     const {diameter,sdr} = group;
-    field.closest('label').hidden = !group.allowNesting;
-    label.hidden = !group.allowNesting;
+    field.closest('details').hidden = !group.allowNesting;
+    field.closest('label').hidden = false;
+    label.hidden = false;
     if (!group.allowNesting) return null;
     const key = `${diameter}/${sdr}`;
     if (field.dataset.size !== key) {
@@ -583,6 +624,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
           polygon([project(x,0),project(x+65,0),project(x+65,bodyHeight),project(x,bodyHeight)], '#484848');
       }
       shapes += line(project(0,bodyHeight),project(bodyWidth,bodyHeight),angled ? '4 4' : '');
+      svg.setAttribute('viewBox','0 0 370 250');
       svg.innerHTML = shapes;
       svg.setAttribute('aria-label', angled ? 'Пять рядов бухт по длине фуры' : 'Четыре бухты на ребре поперёк кузова');
     });
@@ -725,9 +767,9 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     if (!mixed) groups[0].loaded = load.length;
     for (const group of groups) {
       const details = [];
-      if (group.nested) details.push(`вложено ${number(group.nested)} шт.`);
-      if (group.hosts) details.push(`служат оболочкой ${number(group.hosts)} шт.`);
-      group.telescopeLabel.textContent = '· ' + (group.allowNesting ? details.join(' · ') || 'нет вложений' : 'грузить отдельно');
+      if (group.nested) details.push(`${number(group.nested)} внутри`);
+      if (group.hosts) details.push(`${number(group.hosts)} оболочек`);
+      group.telescopeLabel.textContent = '· ' + (group.allowNesting ? details.join(' · ') || 'нет пары' : 'отдельно');
       const mass = group.requested === 0 ? 0 :
         group.kgPerMetre > 0 && group.length > 0 ? group.requested * group.length * group.kgPerMetre : null;
       group.massLabel.textContent = mass === null ? 'Масса: —' : `Масса: ≈ ${number(mass)} кг`;
@@ -844,6 +886,9 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
           M${dimensionX-3.5},${floor-7}L${dimensionX},${floor}L${dimensionX+3.5},${floor-7}" fill="none" stroke="#333"/>
           <text x="${labelX}" y="${middle}" text-anchor="middle" transform="rotate(-90 ${labelX} ${middle})" font-size="13" font-weight="600" fill="#232323">Коники · ${metres} м</text>`;
       }
+      const highestDrawn = Math.max(height,wall,withStakes ? stakeHeight : 0);
+      const topMargin = Math.max(0,Math.floor(project(0,highestDrawn,angled ? 1 : 0)[1] - 12));
+      svg.setAttribute('viewBox',`0 ${topMargin} 370 ${250-topMargin}`);
       svg.innerHTML = shapes;
       svg.setAttribute('aria-label', angled ? 'Объёмная схема загрузки сзади-сбоку' : 'Поперечное сечение загрузки');
     });
