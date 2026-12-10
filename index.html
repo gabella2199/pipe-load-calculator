@@ -16,7 +16,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
 <div id="pipe-load">
   <header><h1>Загрузка труб</h1><span>ПНД · Ø225 мм · SDR 17</span><div class="export-actions"><button type="button" class="print-button">Печать А4</button><button type="button" class="download-pdf">Скачать PDF</button></div></header>
   <div class="settings">
-    <label>Груз<select name="cargo"><option value="pipes" selected>Отрезки ПНД</option><option value="coils">Бухты ПНД</option></select></label>
+    <label>Груз<select name="cargo"><option value="pipes" selected>Отрезки ПНД</option><option value="coils">Бухты ПНД</option><option value="combined">Отрезки + бухты</option></select></label>
     <span class="coil-vehicle">Фура · без коников</span>
     <label>Грузоподъёмность, т<input name="payloadTonnes" type="number" min="0.001" step="any" placeholder="По машине"></label>
     <label>Платформа<select name="vehicle"><option value="flat">Длинномер</option><option value="box">Фура</option></select></label>
@@ -135,6 +135,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   #pipe-load .pipe-group { gap:5px 8px; padding:5px 0 6px; margin:0; border-bottom:1px solid #e5e5e5 }
   #pipe-load .pipe-group > label:nth-child(2) { width:74px }
   #pipe-load .pipe-group > label:nth-child(3) { width:58px }
+  #pipe-load .coil-groups .pipe-group > label:nth-child(3) { width:72px }
   #pipe-load .pipe-group-color { width:13px; height:30px }
   #pipe-load .color-picker { min-width:48px }
   #pipe-load .color-picker summary { min-height:30px; gap:6px; padding:5px 7px }
@@ -214,6 +215,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <label>Трубы в бухте, м<input data-coil-length type="number" min="0.001" step="any" value="100"></label>
       <label>Ø бухты, мм<input data-coil-outer type="number" min="1" step="1"></label>
       <label>Ширина, мм<input data-coil-band type="number" min="1" step="1"></label>
+      <label class="side-count" hidden>Слева поперёк<input data-coil-left type="number" min="0" step="1" value="1"></label>
+      <label class="side-count" hidden>Справа поперёк<input data-coil-right type="number" min="0" step="1" value="1"></label>
       <label hidden>Масса 1 м, кг<input data-coil-mass type="number" min="0.001" step="any" placeholder="По паспорту"></label>
       ${removable ? '<button type="button" data-remove-pipe>Удалить</button>' : ''}
       <div class="pipe-order" aria-label="Порядок загрузки бухт">
@@ -714,20 +717,100 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     return {rows,freeLength:front};
   }
 
-  function drawCoils() {
-    updateOrderButtons(coilList);
-    const bodyWidth = 2400, bodyHeight = 2700, bodyLength = 13600;
-    const groups = [...coilList.children].map(row => {
+  function readCoilGroups() {
+    return [...coilList.children].map(row => {
       const diameter = Number(row.querySelector('[data-coil-diameter]').value);
       const outer = row.querySelector('[data-coil-outer]').valueAsNumber;
       const band = row.querySelector('[data-coil-band]').valueAsNumber;
       const requested = readCount(row.querySelector('[data-coil-count]'));
-      return {diameter,sdr:17,outer,band,requested,loaded:0,
+      return {diameter,sdr:17,outer,band,requested,loaded:0,kind:'Бухты',
+        leftCount:readCount(row.querySelector('[data-coil-left]')),rightCount:readCount(row.querySelector('[data-coil-right]')),
         valid:outer >= diameter*2 && band >= diameter,
         length:row.querySelector('[data-coil-length]').valueAsNumber,
         kgPerMetre:massPerMetre(diameter,17,row.querySelector('[data-coil-mass]')),
         color:row.dataset.color,notice:row.querySelector('[data-coil-warning]')};
     });
+  }
+
+  function drawCoil({group,left,z},project,angled) {
+    let shapes = '';
+    const {diameter,band,outer,color} = group;
+    shapes += `<g data-coil="" data-diameter="${diameter}">`;
+    if (angled) {
+      const right = left+band*.978;
+      const ring = (x,radius) => Array.from({length:24},(_,i) => {
+        const angle = i*Math.PI/12;
+        return project(x,outer/2+radius*Math.sin(angle),z+radius*Math.cos(angle));
+      });
+      const far = ring(left,outer/2);
+      const near = ring(right,outer/2);
+      const hollow = ring(right,outer*.36);
+      shapes += polygon(far,color);
+      for (let i = 0; i < near.length; i++) {
+        const next = (i+1)%near.length;
+        if (near[next][1] < near[i][1]) {
+          shapes += polygon([far[i],far[next],near[next],near[i]],color);
+        }
+      }
+      const loop = points => 'M'+points.map(point => point.join(',')).join('L')+'Z';
+      shapes += `<path d="${loop(near)+loop(hollow)}" fill="${color}" fill-rule="evenodd" stroke="#272727"/>`;
+    } else {
+      const inner = band*.02, bevel = band*.14;
+      const xl = left+inner, xr = left+band-inner;
+      shapes += `<path d="M${project(xl,0)}L${project(xr,0)}L${project(xr,outer*.89)}
+        Q${project(xr,outer)} ${project(left+band-bevel,outer)}H${project(left+bevel,outer)[0]}Q${project(xl,outer)} ${project(xl,outer*.89)}Z"
+        fill="${color}" stroke="#333"/>`;
+      for (let offset = diameter; offset < band-inner; offset += diameter) {
+        shapes += line(project(left+offset,outer*.04),project(left+offset,outer*.95));
+      }
+      for (const height of [outer*.22,outer*.76]) {
+        shapes += polygon([project(xl,height),project(xr,height),project(xr,height+outer*.028),project(xl,height+outer*.028)],'#424242');
+      }
+    }
+    shapes += '</g>';
+    return shapes;
+  }
+
+  const mixedTrailer = {width:2400,height:2700,length:13600};
+
+  function packSideCoils(groups,body) {
+    const usable = groups.filter(g => g.requested && g.valid && g.outer <= body.height && g.band <= body.width);
+    const widthOf = side => usable.reduce((sum,g) => sum + g.band*g[side+'Count'],0);
+    const leftWidth = widthOf('left');
+    const rightWidth = widthOf('right');
+    const width = body.width-leftWidth-rightWidth;
+    const coils = [];
+    if (width < 0) return {leftWidth,rightWidth,width:0,coils,tooWide:true};
+    let leftEdge = 0;
+    let rightEdge = body.width;
+    for (const group of usable) {
+      const lanes = [];
+      for (let lane = 0; lane < Math.max(group.leftCount,group.rightCount); lane++) {
+        if (lane < group.leftCount) {
+          lanes.push({side:'left',left:leftEdge});
+          leftEdge += group.band;
+        }
+        if (lane < group.rightCount) {
+          rightEdge -= group.band;
+          lanes.push({side:'right',left:rightEdge});
+        }
+      }
+      if (lanes.length === 0) continue;
+      const depth = Math.floor(body.length/group.outer);
+      group.loaded = Math.min(group.requested,lanes.length*depth);
+      for (let i = 0; i < group.loaded && coils.length < 240; i++) {
+        const z = body.length-(Math.floor(i/lanes.length)+.5)*group.outer;
+        coils.push({group,z,...lanes[i%lanes.length]});
+      }
+    }
+    coils.sort((a,b) => b.z-a.z || a.left-b.left);
+    return {leftWidth,rightWidth,width,coils,tooWide:false};
+  }
+
+  function drawCoils() {
+    updateOrderButtons(coilList);
+    const bodyWidth = 2400, bodyHeight = 2700, bodyLength = 13600;
+    const groups = readCoilGroups();
     const {rows,freeLength} = packCoils(groups,bodyWidth,bodyHeight,bodyLength);
     const coils = [];
     for (const row of rows) {
@@ -760,42 +843,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         shapes += polygon([project(bodyWidth,0),project(bodyWidth,-160),front(bodyWidth,-160),front(bodyWidth,0)],'#737373');
         shapes += polygon([front(0,0),front(bodyWidth,0),front(bodyWidth,bodyHeight),front(0,bodyHeight)],'#f3f3f3');
       }
-      for (const {group,left,z} of coils) {
-        const {diameter,band,outer,color} = group;
-        shapes += `<g data-coil="" data-diameter="${diameter}">`;
-        if (angled) {
-          const right = left+band*.978;
-          const ring = (x,radius) => Array.from({length:24},(_,i) => {
-            const angle = i*Math.PI/12;
-            return project(x,outer/2+radius*Math.sin(angle),z+radius*Math.cos(angle));
-          });
-          const far = ring(left,outer/2);
-          const near = ring(right,outer/2);
-          const hollow = ring(right,outer*.36);
-          shapes += polygon(far,color);
-          for (let i = 0; i < near.length; i++) {
-            const next = (i+1)%near.length;
-            if (near[next][1] < near[i][1]) {
-              shapes += polygon([far[i],far[next],near[next],near[i]],color);
-            }
-          }
-          const loop = points => 'M'+points.map(point => point.join(',')).join('L')+'Z';
-          shapes += `<path d="${loop(near)+loop(hollow)}" fill="${color}" fill-rule="evenodd" stroke="#272727"/>`;
-        } else {
-          const inner = band*.02, bevel = band*.14;
-          const xl = left+inner, xr = left+band-inner;
-          shapes += `<path d="M${project(xl,0)}L${project(xr,0)}L${project(xr,outer*.89)}
-            Q${project(xr,outer)} ${project(left+band-bevel,outer)}H${project(left+bevel,outer)[0]}Q${project(xl,outer)} ${project(xl,outer*.89)}Z"
-            fill="${color}" stroke="#333"/>`;
-          for (let offset = diameter; offset < band-inner; offset += diameter) {
-            shapes += line(project(left+offset,outer*.04),project(left+offset,outer*.95));
-          }
-          for (const height of [outer*.22,outer*.76]) {
-            shapes += polygon([project(xl,height),project(xr,height),project(xr,height+outer*.028),project(xl,height+outer*.028)],'#424242');
-          }
-        }
-        shapes += '</g>';
-      }
+      for (const coil of coils) shapes += drawCoil(coil,project,angled);
       shapes += polygon([project(-65,0),project(bodyWidth+65,0),project(bodyWidth+65,-160),project(-65,-160)],'#515151');
       for (const x of [-65,bodyWidth]) {
         shapes += angled ? line(project(x,0),project(x,bodyHeight),'4 4') :
@@ -826,19 +874,21 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
 
   function draw() {
     const coils = cargo.value === 'coils';
-    const activePlatform = coils ? 'box' : vehicle.value;
+    const combined = cargo.value === 'combined';
+    const activePlatform = coils || combined ? 'box' : vehicle.value;
     if (activePlatform !== payloadPlatform) {
       payloadPlatform = activePlatform;
       payload.value = vehiclePayloads[payloadPlatform];
     }
     groupSection.hidden = coils;
-    coilSection.hidden = !coils;
+    coilSection.hidden = !coils && !combined;
+    for (const label of coilList.querySelectorAll('.side-count')) label.hidden = !combined;
     telescopeGap.closest('label').hidden = true;
     if (coils) root.querySelector('header span').textContent = 'Бухты ПНД · SDR 17';
     diameterField.closest('label').hidden = coils;
     sdrField.closest('label').hidden = coils;
-    root.querySelector('.coil-vehicle').hidden = !coils;
-    vehicle.closest('label').hidden = coils;
+    root.querySelector('.coil-vehicle').hidden = !coils && !combined;
+    vehicle.closest('label').hidden = coils || combined;
     for (const field of [quantity,totalMetres,cutLength]) field.closest('label').hidden = coils;
     if (coils) {
       stakes.closest('label').hidden = true;
@@ -846,10 +896,14 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       drawCoils();
       return;
     }
-    const box = vehicle.value === 'box';
-    const withStakes = box || stakes.checked;
+    const box = activePlatform === 'box';
+    const withStakes = !combined && (box || stakes.checked);
     stakes.closest('label').hidden = box;
-    const width = withStakes ? 2250 : 2450;
+    const sideGroups = combined ? readCoilGroups() : [];
+    const sides = combined ? packSideCoils(sideGroups,mixedTrailer) : null;
+    const width = sides?.width ?? (withStakes ? 2250 : 2450);
+    const bodyDrawingWidth = combined ? mixedTrailer.width : width;
+    const cutOffset = combined ? sides.leftWidth : 0;
     const limit = box ? 2700 : 600;
     if (heightPlatform !== vehicle.value) {
       heightPlatform = vehicle.value;
@@ -893,14 +947,14 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const {diameter,requested:quantityRequested,color:baseColor} = groups[0];
     const rise = diameter * Math.sqrt(3) / 2;
     const first = groups[0];
-    root.querySelector('header span').textContent = groups.length > 1 ? 'ПНД · смешанная партия' : `ПНД · Ø${diameter} мм · SDR ${first.sdr.toLocaleString('ru-RU')}`;
+    root.querySelector('header span').textContent = combined ? 'Отрезки и бухты · фура без коников' : groups.length > 1 ? 'ПНД · смешанная партия' : `ПНД · Ø${diameter} мм · SDR ${first.sdr.toLocaleString('ru-RU')}`;
     const pipes = [];
     const rows = [];
-    const norm = box ? trailerNorms[diameter] : null;
+    const norm = box && !combined ? trailerNorms[diameter] : null;
     const bottomCapacity = Math.min(Math.floor((width - (box ? 0 : 20)) / diameter), norm?.[1] ?? Infinity);
     const shift = diameter / 2;
     // The full staggered row may use the side restraint when it fits between the stakes.
-    const fullStagger = box && (bottomCapacity + .5) * diameter <= width;
+    const fullStagger = box && !combined && (bottomCapacity + .5) * diameter <= width;
     const latticeLeft = (width - bottomCapacity * diameter - (fullStagger ? shift : 0)) / 2;
     const previewHeight = withStakes ? Math.min(2700, stakeHeight + diameter / 2) : limit;
     const capacities = [];
@@ -920,10 +974,10 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       baseRemaining -= count;
     }
     const nextRowHeight = diameter + baseRows.length * rise;
-    const extraCapacity = box && baseRows.length && nextRowHeight <= limit
+    const extraCapacity = box && !combined && baseRows.length && nextRowHeight <= limit
       ? Math.max(0, baseRows.at(-1) - 1) : 0;
     const loadMax = baseMax + extraCapacity;
-    const mixed = groups.length > 1;
+    const mixed = combined || groups.length > 1;
     let remaining = Math.min(quantityRequested, baseMax);
     for (const [row, capacity] of capacities.entries()) {
       if (remaining <= 0) break;
@@ -956,7 +1010,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     });
     groups[0].loaded = initialLoad.length;
     const arrangement = mixed
-      ? layMixed(groups.slice(1),width,withStakes ? stakeHeight : limit,withStakes,box ? {ceiling:limit,color:extraColor.value} : null,telescoped,gap,initialLoad)
+      ? layMixed(groups.slice(1),width,withStakes ? stakeHeight : limit,withStakes,box && !combined ? {ceiling:limit,color:extraColor.value} : null,telescoped,gap,initialLoad)
       : null;
     const extraCount = arrangement?.extraCount ?? singleExtraCount;
     extraColor.closest('.color-field').hidden = extraCount === 0;
@@ -984,7 +1038,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       const scale = (angled ? .048 : .061) * heightScale;
       const sx = angled ? .048 : scale;
       const base = angled ? 194 : 183;
-      const origin = angled ? 48 : (370 - width * sx) / 2;
+      const origin = angled ? 48 : (370 - bodyDrawingWidth * sx) / 2;
       const run = 150;
       const slope = 55;
       const project = (x,y,z=0) => [origin + x*sx + z*(angled?run:0), base - y*scale - z*(angled?slope:0)];
@@ -992,27 +1046,29 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       const wallShown = wall;
       const face = (x,y,w,h,z=0,fill='#515151') => polygon([project(x,y,z),project(x+w,y,z),project(x+w,y+h,z),project(x,y+h,z)],fill);
       const platform = '#d6d6d6';
-      let shapes = angled ? '' : rearWheels(project,width);
+      let shapes = angled ? '' : rearWheels(project,bodyDrawingWidth);
       if (angled) {
-        shapes += polygon([project(0,0),project(width,0),project(width,0,1),project(0,0,1)], '#eee');
-        shapes += polygon([project(width,0),project(width,0,1),project(width,-140,1),project(width,-140)], '#a8a8a8');
+        shapes += polygon([project(0,0),project(bodyDrawingWidth,0),project(bodyDrawingWidth,0,1),project(0,0,1)], '#eee');
+        shapes += polygon([project(bodyDrawingWidth,0),project(bodyDrawingWidth,0,1),project(bodyDrawingWidth,-140,1),project(bodyDrawingWidth,-140)], '#a8a8a8');
         const farWall = box ? wall : limit;
         shapes += polygon([project(0,0),project(0,0,1),project(0,farWall,1),project(0,farWall)], '#e5e5e5');
         for (const z of [.25,.5,.75]) {
-          shapes += line(project(0,0,z),project(width,0,z));
+          shapes += line(project(0,0,z),project(bodyDrawingWidth,0,z));
         }
         if (box) {
-          shapes += polygon([project(0,0,1),project(width,0,1),project(width,wall,1),project(0,wall,1)], '#f2f2f2');
+          shapes += polygon([project(0,0,1),project(bodyDrawingWidth,0,1),project(bodyDrawingWidth,wall,1),project(0,wall,1)], '#f2f2f2');
         }
         if (withStakes) for (const z of [.04,.38,.72,.98]) {
           shapes += polygon([project(-75,0,z),project(0,0,z),project(0,stakeHeight,z),project(-75,stakeHeight,z)], '#555');
         }
       }
+      const coilProject = (x,y,z=0) => project(x,y,z/mixedTrailer.length);
+      if (combined) for (const coil of sides.coils) if (coil.side === 'left') shapes += drawCoil(coil,coilProject,angled);
       if (angled) {
         [...load].sort((a,b) => a.y - b.y).forEach(({x,y,radius},i) => {
           const rx = radius * sx, ry = radius * scale;
-          const [a,b] = project(x,y);
-          const [c,d] = project(x,y,1);
+          const [a,b] = project(x+cutOffset,y);
+          const [c,d] = project(x+cutOffset,y,1);
           const normal = Math.hypot(rx*slope,ry*run);
           const dx = rx*rx*slope/normal;
           const dy = ry*ry*run/normal;
@@ -1028,7 +1084,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         });
       }
       for (const outer of load) {
-        const center = project(outer.x,outer.y);
+        const center = project(outer.x+cutOffset,outer.y);
         if (!outer.inner) {
           const rx = outer.radius * sx, ry = outer.radius * scale;
           shapes += circle(center,rx,ry,'#161616') + circle(center,rx*outer.ratio,ry*outer.ratio,outer.color);
@@ -1042,32 +1098,33 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
             <ellipse cx="${x}" cy="${y}" rx="${rx*pipe.ratio}" ry="${ry*pipe.ratio}" fill="#fff" stroke="#303030" stroke-width="${stroke}"/>`;
         }
       }
+      if (combined) for (const coil of sides.coils) if (coil.side === 'right') shapes += drawCoil(coil,coilProject,angled);
       if (angled && !box) {
-        shapes += polygon([project(width,0),project(width,0,1),project(width,limit,1),project(width,limit)], '#999');
+        shapes += polygon([project(bodyDrawingWidth,0),project(bodyDrawingWidth,0,1),project(bodyDrawingWidth,limit,1),project(bodyDrawingWidth,limit)], '#999');
         for (const z of [.04,.38,.72,.98]) {
-          shapes += line(project(width,0,z),project(width,limit,z));
+          shapes += line(project(bodyDrawingWidth,0,z),project(bodyDrawingWidth,limit,z));
           if(withStakes) shapes += polygon([project(width-38,0,z),project(width+50,0,z),project(width+50,wall,z),project(width-38,wall,z)], '#424242');
         }
       }
       if (angled && box) {
-        shapes += polygon([project(width,0),project(width,0,1),project(width,285,1),project(width,285)], '#a9a9a9');
-        shapes += line(project(width,155),project(width,155,1));
-        shapes += line(project(width,0,1),project(width,wall,1));
-        for (const z of [.04,.38,.72,.98]) {
-          shapes += polygon([project(width,0,z),project(width+75,0,z),project(width+75,stakeHeight,z),project(width,stakeHeight,z)], '#424242');
+        shapes += polygon([project(bodyDrawingWidth,0),project(bodyDrawingWidth,0,1),project(bodyDrawingWidth,285,1),project(bodyDrawingWidth,285)], '#a9a9a9');
+        shapes += line(project(bodyDrawingWidth,155),project(bodyDrawingWidth,155,1));
+        shapes += line(project(bodyDrawingWidth,0,1),project(bodyDrawingWidth,wall,1));
+        if (withStakes) for (const z of [.04,.38,.72,.98]) {
+          shapes += polygon([project(bodyDrawingWidth,0,z),project(bodyDrawingWidth+75,0,z),project(bodyDrawingWidth+75,stakeHeight,z),project(bodyDrawingWidth,stakeHeight,z)], '#424242');
         }
       }
-      shapes += face(-60,-140,width+120,140,0,platform);
+      shapes += face(-60,-140,bodyDrawingWidth+120,140,0,platform);
       if (!angled) {
         const sideHeight = withStakes ? stakeHeight : wallShown;
-        for (const x of [-65,width]) shapes += polygon([project(x,0),project(x+65,0),project(x+65,sideHeight),project(x,sideHeight)], '#444');
-        if (box) shapes += line(project(0,wallShown),project(width,wallShown),'3 4');
-        else shapes += line(project(0,limit),project(width,limit),'4 4');
-        const [x1,y1] = project(0,-970);
-        const [x2] = project(width,-970);
+        for (const x of [-65,bodyDrawingWidth]) shapes += polygon([project(x,0),project(x+65,0),project(x+65,sideHeight),project(x,sideHeight)], '#444');
+        if (box) shapes += line(project(0,wallShown),project(bodyDrawingWidth,wallShown),'3 4');
+        else shapes += line(project(0,limit),project(bodyDrawingWidth,limit),'4 4');
+        const [x1,y1] = project(combined && width > 0 ? cutOffset : 0,-970);
+        const [x2] = project(combined && width > 0 ? cutOffset+width : bodyDrawingWidth,-970);
         shapes += line([x1,y1],[x2,y1]) + line([x1,y1-4],[x1,y1+4]) + line([x2,y1-4],[x2,y1+4]);
-        const labelWidth = withStakes ? 194 : 96;
-        shapes += `<rect x="${185-labelWidth/2}" y="${y1-10}" width="${labelWidth}" height="20" fill="white"/><text x="185" y="${y1+4}" text-anchor="middle" font-size="14" fill="#232323">${number(width)} мм${withStakes ? ' между кониками' : ''}</text>`;
+        const labelWidth = combined || withStakes ? 194 : 96;
+        shapes += `<rect x="${185-labelWidth/2}" y="${y1-10}" width="${labelWidth}" height="20" fill="white"/><text x="185" y="${y1+4}" text-anchor="middle" font-size="14" fill="#232323">${number(width)} мм${combined ? ' для отрезков' : withStakes ? ' между кониками' : ''}</text>`;
       }
       if (withStakes) {
         const [edgeX, top] = project(0, stakeHeight);
@@ -1093,6 +1150,17 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     });
     if (mixed) {
       const requested = groups.reduce((sum,group) => sum + group.requested,0);
+      let sideSummary = '';
+      if (combined) {
+        for (const group of sideGroups) {
+          group.notice.textContent = !group.requested ? '' : !group.valid ? 'Укажите размеры бухты'
+            : group.loaded < group.requested ? `Не помещается: ${number(group.requested-group.loaded)} шт.` : '';
+        }
+        sideSummary = `<span><small>Кузов без коников</small><strong>2 400 мм</strong></span>
+          <span><small>Слева / отрезки / справа</small><strong>${number(sides.leftWidth)} / ${number(width)} / ${number(sides.rightWidth)} мм</strong></span>
+          ${sideGroups.map(group => `<span><small><i class="group-key" style="background:${group.color}"></i>Бухты Ø${group.diameter}</small><strong>${number(group.loaded)} из ${number(group.requested)} шт.</strong></span>`).join('')}
+          ${sides.tooWide ? '<strong class="overload" role="alert">Боковые ряды шире кузова. Уменьшите число бухт поперёк.</strong>' : ''}`;
+      }
       const compatible = new Set();
       if (telescoped) for (const outer of groups) {
         for (const inner of groups) {
@@ -1103,13 +1171,13 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       }
       const loaded = groups.reduce((sum,group) => sum + group.loaded,0);
       const excess = requested - loaded;
-      results.innerHTML = `<span><small>На схеме</small><strong>${number(loaded)} из ${number(requested)} шт.</strong></span>
+      results.innerHTML = `${sideSummary}<span><small>${combined ? 'Отрезки в загрузке' : 'На схеме'}</small><strong>${number(loaded)} из ${number(requested)} шт.</strong></span>
         ${telescoped ? `<span><small>Труб внутри других труб</small><strong>${number(arrangement.nestedCount)} шт.</strong></span>` : ''}
-        <span><small>Высота без подкладок</small><strong>${number(height)} мм</strong></span>
+        <span><small>${combined ? 'Высота штабеля отрезков' : 'Высота без подкладок'}</small><strong>${number(height)} мм</strong></span>
         ${groups.map(group => `<span><small><i class="group-key" style="background:${group.color}"></i>Ø${group.diameter} · SDR ${group.sdr.toLocaleString('ru-RU')}</small>
           <strong>${number(group.loaded)} из ${number(group.requested)} шт.${group.length >= 0.001 ? ' · ' + formatMetres(group.loaded * group.length) + ' м' : ''}</strong></span>`).join('')}
         ${telescoped ? `<span><small>Подходящие пары и зазор по диаметру</small><strong>${[...compatible].join(' · ') || 'Подходящих пар по введённым размерам нет'}</strong></span>` : ''}
-        ${massSummary(groups)}
+        ${massSummary([...groups,...sideGroups])}
         ${extraNotice}
         ${excess > 0 ? `<strong class="overload" role="alert">${arrangement.previewLimited ? 'Достигнут предел отображения схемы.' : 'Остаток при этой раскладке.'} Не показано: ${number(excess)} шт.</strong>` : ''}`;
       return;
@@ -1154,17 +1222,18 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     draw();
     const sheet = document.getElementById('pipe-print');
     const coils = cargo.value === 'coils';
-    const platform = coils || vehicle.value === 'box' ? 'Фура' : 'Длинномер';
+    const combined = cargo.value === 'combined';
+    const platform = coils || combined || vehicle.value === 'box' ? 'Фура' : 'Длинномер';
     const rows = printGroups.map(group => `<tr>
-      <td><i class="print-swatch" style="background:${group.color || '#fff'}"></i>Ø${number(group.diameter)} · SDR ${formatMetres(group.sdr)}</td>
+      <td><i class="print-swatch" style="background:${group.color || '#fff'}"></i>Ø${number(group.diameter)} · SDR ${formatMetres(group.sdr)}${combined ? (group.kind ? ' · бухты' : ' · отрезки') : ''}</td>
       <td>${group.length > 0 ? formatMetres(group.length)+' м' : '—'}</td>
       <td>${number(group.requested)} / ${number(group.loaded)}</td>
       <td>${group.length > 0 ? formatMetres(group.requested*group.length)+' м' : '—'}</td>
       <td>${printMass([group],'requested')}</td>
     </tr>`).join('');
     const payloadText = payload.valueAsNumber > 0 ? ' · грузоподъёмность '+formatMetres(payload.valueAsNumber)+' т' : '';
-    sheet.innerHTML = `<h1>Лист загрузки труб</h1><p>${platform} · ${coils ? 'бухты ПНД' : 'отрезки ПНД'}${payloadText}</p>
-      <table><thead><tr><th>Труба</th><th>${coils ? 'Длина в бухте' : 'Длина отрезка'}</th>
+    sheet.innerHTML = `<h1>Лист загрузки труб</h1><p>${platform} · ${combined ? 'отрезки и бухты ПНД' : coils ? 'бухты ПНД' : 'отрезки ПНД'}${payloadText}</p>
+      <table><thead><tr><th>Труба</th><th>${combined ? 'Длина' : coils ? 'Длина в бухте' : 'Длина отрезка'}</th>
         <th>Партия / на схеме, шт.</th><th>Метраж партии</th><th>Масса позиции</th></tr></thead>
         <tbody>${rows}</tbody></table>
       <div class="print-diagrams"><figure><figcaption>Строго сзади</figcaption></figure><figure><figcaption>Под 45°</figcaption></figure></div>
