@@ -18,6 +18,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   <div class="settings">
     <label>Груз<select name="cargo"><option value="pipes" selected>Отрезки ПНД</option><option value="coils">Бухты ПНД</option><option value="combined">Отрезки + бухты</option></select></label>
     <span class="coil-vehicle">Фура · без коников</span>
+    <label hidden>Укладка бухт<select name="combinedLayout"><option value="sides">На ребре по бокам</option><option value="top">Плашмя на отрезках</option></select></label>
     <label>Грузоподъёмность, т<input name="payloadTonnes" type="number" min="0.001" step="any" placeholder="По машине"></label>
     <label>Платформа<select name="vehicle"><option value="flat">Длинномер</option><option value="box">Фура</option></select></label>
     <label class="stake"><input name="stakes" type="checkbox" checked> Коники</label>
@@ -180,6 +181,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
 (() => {
   const root = document.getElementById('pipe-load');
   const cargo = root.querySelector('[name=cargo]');
+  const combinedLayout = root.querySelector('[name=combinedLayout]');
   const telescopeGap = root.querySelector('[name=telescopeGap]');
   const mainWall = root.querySelector('[data-main-wall]');
   for (const field of [telescopeGap,mainWall]) field.addEventListener('input',draw);
@@ -807,6 +809,85 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     return {leftWidth,rightWidth,width,coils,tooWide:false};
   }
 
+  function packFlatCoils(groups,load,base,body) {
+    const coils = [];
+    if (!load.length) return {coils,freeHeight:0,highest:base,supportWidth:0,total:0};
+    const left = Math.min(...load.map(pipe => pipe.x-pipe.radius));
+    const right = Math.max(...load.map(pipe => pipe.x+pipe.radius));
+    const lengths = load.map(pipe => pipe.length * 1000);
+    const span = Math.min(body.length,...lengths);
+    const supportWidth = right-left;
+    const freeHeight = Math.max(0,body.height-base);
+    const rows = [];
+    const stacks = [];
+    let front = body.length;
+    let highest = base;
+
+    function fillStack(stack,group) {
+      if (group.outer > stack.topDiameter) return;
+      const layers = Math.min(group.requested-group.loaded,Math.floor((body.height-stack.top+1e-7)/group.band));
+      for (let i=0; i<layers && coils.length<240; i++) {
+        coils.push({group,x:stack.x,z:stack.z,y:stack.top+i*group.band});
+      }
+      group.loaded += layers;
+      stack.top += layers*group.band;
+      if (layers) stack.topDiameter = group.outer;
+      highest = Math.max(highest,stack.top);
+    }
+
+    for (const group of groups) {
+      if (!group.requested || !group.valid || !(span > 0) || group.outer > supportWidth+1e-7 || group.band > freeHeight+1e-7) continue;
+      for (const stack of stacks) {
+        if (group.loaded >= group.requested) break;
+        fillStack(stack,group);
+      }
+      while (group.loaded < group.requested) {
+        let row = rows.find(row => row.depth+1e-7 >= group.outer && row.used+group.outer <= supportWidth+1e-7);
+        if (!row) {
+          if (front-group.outer < body.length-span-1e-7) break;
+          row = {front,depth:group.outer,used:0};
+          rows.push(row);
+          front -= group.outer;
+        }
+        const stack = {x:left+row.used+group.outer/2,z:row.front-group.outer/2,top:base,topDiameter:group.outer};
+        row.used += group.outer;
+        stacks.push(stack);
+        fillStack(stack,group);
+      }
+    }
+    const total = groups.reduce((sum,group) => sum+group.loaded,0);
+    coils.sort((a,b) => b.z-a.z || a.y-b.y || a.x-b.x);
+    return {coils,freeHeight,highest,supportWidth,total};
+  }
+
+  function drawFlatCoil({group,x,z,y},project,angled) {
+    const {outer,band,color,diameter} = group;
+    const radius = outer/2;
+    const top = y+band;
+    if (!angled) {
+      const [left,bottom] = project(x-radius,y);
+      const [right,upper] = project(x+radius,top);
+      let shape = `<rect x="${left}" y="${upper}" width="${right-left}" height="${bottom-upper}" rx="2" fill="${color}" stroke="#333"/>`;
+      for (let level=diameter; level<band; level+=diameter) shape += line(project(x-radius,y+level),project(x+radius,y+level));
+      return '<g data-flat-coil>'+shape+'</g>';
+    }
+    const ring = (level,r) => Array.from({length:32},(_,i) => {
+      const angle = i*Math.PI/16;
+      return project(x+r*Math.cos(angle),level,z+r*Math.sin(angle));
+    });
+    const upper = ring(top,radius), lower = ring(y,radius), hole = ring(top,radius*.72);
+    const loop = points => 'M'+points.map(p=>p.join(',')).join('L')+'Z';
+    let shape = '';
+    for (let i=0; i<upper.length; i++) {
+      const next = (i+1)%upper.length;
+      if (upper[i][0] > upper[next][0]) {
+        shape += `<path d="${loop([upper[i],upper[next],lower[next],lower[i]])}" fill="${color}"/>`;
+      }
+    }
+    shape += `<path d="${loop(upper)+loop(hole)}" fill="${color}" fill-rule="evenodd" stroke="#333" stroke-width="1"/>`;
+    return '<g data-flat-coil>'+shape+'</g>';
+  }
+
   function drawCoils() {
     updateOrderButtons(coilList);
     const bodyWidth = 2400, bodyHeight = 2700, bodyLength = 13600;
@@ -881,8 +962,10 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       payload.value = vehiclePayloads[payloadPlatform];
     }
     groupSection.hidden = coils;
+    const coilsOnTop = combined && combinedLayout.value === 'top';
+    combinedLayout.closest('label').hidden = !combined;
     coilSection.hidden = !coils && !combined;
-    for (const label of coilList.querySelectorAll('.side-count')) label.hidden = !combined;
+    for (const label of coilList.querySelectorAll('.side-count')) label.hidden = !combined || coilsOnTop;
     telescopeGap.closest('label').hidden = true;
     if (coils) root.querySelector('header span').textContent = 'Бухты ПНД · SDR 17';
     diameterField.closest('label').hidden = coils;
@@ -900,10 +983,10 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const withStakes = !combined && (box || stakes.checked);
     stakes.closest('label').hidden = box;
     const sideGroups = combined ? readCoilGroups() : [];
-    const sides = combined ? packSideCoils(sideGroups,mixedTrailer) : null;
-    const width = sides?.width ?? (withStakes ? 2250 : 2450);
+    const sides = combined && !coilsOnTop ? packSideCoils(sideGroups,mixedTrailer) : null;
+    const width = combined ? sides?.width ?? mixedTrailer.width : withStakes ? 2250 : 2450;
     const bodyDrawingWidth = combined ? mixedTrailer.width : width;
-    const cutOffset = combined ? sides.leftWidth : 0;
+    const cutOffset = sides?.leftWidth ?? 0;
     const limit = box ? 2700 : 600;
     if (heightPlatform !== vehicle.value) {
       heightPlatform = vehicle.value;
@@ -1032,6 +1115,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       if (group.notice.textContent !== notice) group.notice.textContent = notice;
     }
     const height = load.reduce((top,pipe) => Math.max(top,pipe.y + pipe.radius),0);
+    const topStack = coilsOnTop ? packFlatCoils(sideGroups,load,height,mixedTrailer) : null;
     views.forEach((svg, index) => {
       const angled = index === 1;
       const heightScale = withStakes ? Math.min(1, 2700 / stakeHeight) : 1;
@@ -1063,7 +1147,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         }
       }
       const coilProject = (x,y,z=0) => project(x,y,z/mixedTrailer.length);
-      if (combined) for (const coil of sides.coils) if (coil.side === 'left') shapes += drawCoil(coil,coilProject,angled);
+      if (sides) for (const coil of sides.coils) if (coil.side === 'left') shapes += drawCoil(coil,coilProject,angled);
       if (angled) {
         [...load].sort((a,b) => a.y - b.y).forEach(({x,y,radius},i) => {
           const rx = radius * sx, ry = radius * scale;
@@ -1098,7 +1182,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
             <ellipse cx="${x}" cy="${y}" rx="${rx*pipe.ratio}" ry="${ry*pipe.ratio}" fill="#fff" stroke="#303030" stroke-width="${stroke}"/>`;
         }
       }
-      if (combined) for (const coil of sides.coils) if (coil.side === 'right') shapes += drawCoil(coil,coilProject,angled);
+      if (sides) for (const coil of sides.coils) if (coil.side === 'right') shapes += drawCoil(coil,coilProject,angled);
+      if (topStack) for (const coil of topStack.coils) shapes += drawFlatCoil(coil,coilProject,angled);
       if (angled && !box) {
         shapes += polygon([project(bodyDrawingWidth,0),project(bodyDrawingWidth,0,1),project(bodyDrawingWidth,limit,1),project(bodyDrawingWidth,limit)], '#999');
         for (const z of [.04,.38,.72,.98]) {
@@ -1124,7 +1209,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         const [x2] = project(combined && width > 0 ? cutOffset+width : bodyDrawingWidth,-970);
         shapes += line([x1,y1],[x2,y1]) + line([x1,y1-4],[x1,y1+4]) + line([x2,y1-4],[x2,y1+4]);
         const labelWidth = combined || withStakes ? 194 : 96;
-        shapes += `<rect x="${185-labelWidth/2}" y="${y1-10}" width="${labelWidth}" height="20" fill="white"/><text x="185" y="${y1+4}" text-anchor="middle" font-size="14" fill="#232323">${number(width)} мм${combined ? ' для отрезков' : withStakes ? ' между кониками' : ''}</text>`;
+        shapes += `<rect x="${185-labelWidth/2}" y="${y1-10}" width="${labelWidth}" height="20" fill="white"/><text x="185" y="${y1+4}" text-anchor="middle" font-size="14" fill="#232323">${number(width)} мм${sides ? ' для отрезков' : coilsOnTop ? ' ширина кузова' : withStakes ? ' между кониками' : ''}</text>`;
       }
       if (withStakes) {
         const [edgeX, top] = project(0, stakeHeight);
@@ -1156,10 +1241,21 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
           group.notice.textContent = !group.requested ? '' : !group.valid ? 'Укажите размеры бухты'
             : group.loaded < group.requested ? `Не помещается: ${number(group.requested-group.loaded)} шт.` : '';
         }
-        sideSummary = `<span><small>Кузов без коников</small><strong>2 400 мм</strong></span>
-          <span><small>Слева / отрезки / справа</small><strong>${number(sides.leftWidth)} / ${number(width)} / ${number(sides.rightWidth)} мм</strong></span>
-          ${sideGroups.map(group => `<span><small><i class="group-key" style="background:${group.color}"></i>Бухты Ø${group.diameter}</small><strong>${number(group.loaded)} из ${number(group.requested)} шт.</strong></span>`).join('')}
-          ${sides.tooWide ? '<strong class="overload" role="alert">Боковые ряды шире кузова. Уменьшите число бухт поперёк.</strong>' : ''}`;
+        const coilSummary = sideGroups.map(group => {
+          const layers = topStack && group.valid ? Math.floor((topStack.freeHeight+1e-7)/group.band) : null;
+          return `<span><small><i class="group-key" style="background:${group.color}"></i>Бухты Ø${group.diameter}</small>
+            <strong>${number(group.loaded)} из ${number(group.requested)} шт.${layers === null ? '' : ' · ярусов по высоте: '+number(layers)}</strong></span>`;
+        }).join('');
+        sideSummary = topStack
+          ? `<span><small>Над отрезками при ровной опоре</small><strong>${number(topStack.freeHeight)} мм</strong></span>
+             <span><small>Высота с бухтами</small><strong>${number(topStack.highest)} из 2 700 мм</strong></span>
+             ${coilSummary}
+             ${!load.length ? '<strong class="overload" role="alert">Сначала добавьте отрезки для укладки бухт сверху.</strong>' : ''}
+             ${topStack.coils.length < topStack.total ? '<span><small>На схеме показаны первые 240 бухт</small></span>' : ''}`
+          : `<span><small>Кузов без коников</small><strong>2 400 мм</strong></span>
+             <span><small>Слева / отрезки / справа</small><strong>${number(sides.leftWidth)} / ${number(width)} / ${number(sides.rightWidth)} мм</strong></span>
+             ${coilSummary}
+             ${sides.tooWide ? '<strong class="overload" role="alert">Боковые ряды шире кузова. Уменьшите число бухт поперёк.</strong>' : ''}`;
       }
       const compatible = new Set();
       if (telescoped) for (const outer of groups) {
@@ -1232,7 +1328,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <td>${printMass([group],'requested')}</td>
     </tr>`).join('');
     const payloadText = payload.valueAsNumber > 0 ? ' · грузоподъёмность '+formatMetres(payload.valueAsNumber)+' т' : '';
-    sheet.innerHTML = `<h1>Лист загрузки труб</h1><p>${platform} · ${combined ? 'отрезки и бухты ПНД' : coils ? 'бухты ПНД' : 'отрезки ПНД'}${payloadText}</p>
+    sheet.innerHTML = `<h1>Лист загрузки труб</h1><p>${platform} · ${combined ? 'отрезки и бухты ПНД · '+(combinedLayout.value === 'top' ? 'плашмя сверху' : 'на ребре по бокам') : coils ? 'бухты ПНД' : 'отрезки ПНД'}${payloadText}</p>
       <table><thead><tr><th>Труба</th><th>${combined ? 'Длина' : coils ? 'Длина в бухте' : 'Длина отрезка'}</th>
         <th>Партия / на схеме, шт.</th><th>Метраж партии</th><th>Масса позиции</th></tr></thead>
         <tbody>${rows}</tbody></table>
