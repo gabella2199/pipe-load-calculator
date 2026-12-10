@@ -16,8 +16,12 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
 <div id="pipe-load">
   <header><h1>Загрузка труб</h1><span>ПНД · Ø225 мм · SDR 17</span><div class="export-actions"><button type="button" class="print-button">Печать А4</button><button type="button" class="download-pdf">Скачать PDF</button></div></header>
   <div class="settings">
-    <label>Груз<select name="cargo"><option value="pipes" selected>Отрезки ПНД</option><option value="coils">Бухты Ø110 / SDR 17</option></select></label>
+    <label>Груз<select name="cargo"><option value="pipes" selected>Отрезки ПНД</option><option value="coils">Бухты ПНД</option></select></label>
     <span class="coil-vehicle">Фура</span>
+    <label hidden>Труба SDR 17, мм<select name="coilDiameter"></select></label>
+    <label hidden>Наружный Ø бухты, мм<input name="coilOuter" type="number" min="1" step="1" value="2550"></label>
+    <label hidden>Ширина бухты, мм<input name="coilBand" type="number" min="1" step="1" value="575"></label>
+    <label hidden>Масса 1 м, кг<input name="coilMass" type="number" min="0.001" step="any" placeholder="По паспорту"></label>
     <label hidden>Длина трубы в бухте, м<input name="coilLength" type="number" min="0.001" step="any" value="100"></label>
     <label>Грузоподъёмность, т<input name="payloadTonnes" type="number" min="0.001" step="any" placeholder="По машине"></label>
     <label>Платформа<select name="vehicle"><option value="flat">Длинномер</option><option value="box">Фура</option></select></label>
@@ -181,7 +185,29 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   const payload = root.querySelector('[name=payloadTonnes]');
   const coilLength = root.querySelector('[name=coilLength]');
   const mainMass = root.querySelector('[data-main-mass]');
-  for (const field of [coilLength,mainMass]) field.addEventListener('input',draw);
+  const coilDiameter = root.querySelector('[name=coilDiameter]');
+  const coilOuter = root.querySelector('[name=coilOuter]');
+  const coilBand = root.querySelector('[name=coilBand]');
+  const coilMass = root.querySelector('[name=coilMass]');
+  const coilPresets = {
+    20:{50:[900,300],100:[900,300],150:[950,350],200:[1000,400]},
+    25:{50:[900,300],100:[1000,350],150:[1000,400],200:[1100,450]},
+    32:{50:[1000,350],100:[1050,450],150:[1100,450],200:[1100,530]},
+    40:{50:[1000,300],100:[1100,450],150:[1200,530],200:[1350,530]},
+    50:{50:[1300,400],100:[1350,450],150:[1400,530],200:[1550,530]},
+    63:{50:[1600,400],100:[1750,500],150:[1900,530],200:[2000,530]},
+    75:{50:[1800,400],100:[1900,530],150:[2100,530]},
+    90:{50:[2400,450],100:[2700,530]},
+    110:{50:[2500,530],100:[2550,575]}
+  };
+  setOptions(coilDiameter,Object.keys(coilPresets).map(Number),110);
+  function setCoilDimensions() {
+    const preset = coilPresets[coilDiameter.value]?.[coilLength.valueAsNumber];
+    [coilOuter.value,coilBand.value] = preset ?? ['',''];
+  }
+  coilDiameter.addEventListener('change',setCoilDimensions);
+  coilLength.addEventListener('change',setCoilDimensions);
+  for (const field of [coilLength,coilOuter,coilBand,coilMass,mainMass]) field.addEventListener('input',draw);
 
   // ФС-Синтез: массы в кг/м, в порядке SDR 26, 21, 17, 13.6, 11, 9.
   const massRatios = [26,21,17,13.6,11,9];
@@ -619,14 +645,20 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   }
 
   function drawCoils() {
-    const across = 4;
-    const rows = 5;
     const bodyWidth = 2450;
     const bodyHeight = 2700;
     const bodyLength = 13600;
-    const outer = 2550;
-    const band = 575;
-    const inset = (bodyWidth - band * across) / 2;
+    const diameter = Number(coilDiameter.value);
+    const outer = coilOuter.valueAsNumber;
+    const band = coilBand.valueAsNumber;
+    const valid = outer >= diameter * 2 && band >= diameter;
+    const fits = valid && outer <= bodyHeight && band <= bodyWidth;
+    const across = fits ? Math.floor(bodyWidth / band) : 0;
+    const rows = fits ? Math.floor(bodyLength / outer) : 0;
+    const inset = fits ? (bodyWidth - band * across) / 2 : 0;
+    const previewRows = Math.min(rows,across ? Math.floor(240/across) : 0);
+    const count = across * rows;
+    const kgPerMetre = massPerMetre(diameter,17,coilMass);
 
     views.forEach((svg, index) => {
       const angled = index === 1;
@@ -638,11 +670,11 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       if (angled) {
         shapes += polygon([project(0,0),project(bodyWidth,0),back(bodyWidth,0),back(0,0)], '#ddd');
         shapes += polygon([project(bodyWidth,0),project(bodyWidth,-160),back(bodyWidth,-160),back(bodyWidth,0)], '#737373');
-        for (let row = rows - 1; row >= 0; row--) {
-          const z = (row + .5) * bodyLength / rows;
+        for (let row = previewRows - 1; row >= 0; row--) {
+          const z = (row + .5) * outer;
           for (let lane = 0; lane < across; lane++) {
             const left = inset + lane * band;
-            const right = left + band - 13;
+            const right = left + band * .977;
             const ring = (x,radius) => Array.from({length:24}, (_,i) => {
               const angle = i * Math.PI / 12;
               return project(x, outer/2 + radius*Math.sin(angle), z + radius*Math.cos(angle));
@@ -671,13 +703,17 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         for (let lane = 0; lane < across; lane++) {
           const x = inset + lane * band;
           shapes += '<g data-coil="">';
-          shapes += polygon([project(x+8,0),project(x+band-8,0),project(x+band-8,outer-90),
-            project(x+band-85,outer),project(x+85,outer),project(x+8,outer-90)], '#aaa');
-          for (const offset of [110,220,330,440]) {
-            shapes += line(project(x+offset,30),project(x+offset,outer-30));
+          const side = band * .02, bevel = band * .14;
+          const bottomLeft = project(x+side,0), bottomRight = project(x+band-side,0);
+          const topLeft = project(x+bevel,outer), topRight = project(x+band-bevel,outer);
+          const leftCurve = project(x+side,outer), rightCurve = project(x+band-side,outer);
+          shapes += `<path d="M${bottomLeft}L${bottomRight}L${project(x+band-side,outer*.89)}
+            Q${rightCurve} ${topRight}H${topLeft[0]}Q${leftCurve} ${project(x+side,outer*.89)}Z" fill="#aeb4bc" stroke="#333"/>`;
+          for (let offset = diameter; offset < band-side; offset += diameter) {
+            shapes += line(project(x+offset,outer*.04),project(x+offset,outer*.95));
           }
-          for (const height of [520,2000]) {
-            shapes += polygon([project(x+8,height),project(x+band-8,height),project(x+band-8,height+78),project(x+8,height+78)], '#424242');
+          for (const height of [outer*.22,outer*.76]) {
+            shapes += polygon([project(x+side,height),project(x+band-side,height),project(x+band-side,height+outer*.028),project(x+side,height+outer*.028)], '#424242');
           }
           shapes += '</g>';
         }
@@ -690,13 +726,21 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       shapes += line(project(0,bodyHeight),project(bodyWidth,bodyHeight),angled ? '4 4' : '');
       svg.setAttribute('viewBox','0 0 370 250');
       svg.innerHTML = shapes;
-      svg.setAttribute('aria-label', angled ? 'Пять рядов бухт по длине фуры' : 'Четыре бухты на ребре поперёк кузова');
+      svg.setAttribute('aria-label', angled ? `Рядов бухт по длине: ${previewRows}` : `Бухт поперёк кузова: ${across}`);
     });
-    results.innerHTML = `<span><small>Поперёк кузова</small><strong>${across} бухты</strong></span>
-      <span><small>По длине</small><strong>${rows} рядов</strong></span>
-      <span><small>Всего</small><strong>${across * rows} бухт на ребре</strong></span>
-      <span><small>Габариты на схеме</small><strong>Условные</strong></span>
-      ${massSummary([{diameter:110,sdr:17,requested:across*rows,loaded:across*rows,length:coilLength.valueAsNumber,kgPerMetre:massPerMetre(110,17),color:'#aaa'}])}`;
+    const preset = coilPresets[diameter]?.[coilLength.valueAsNumber];
+    const presetLabel = preset?.[0] === outer && preset[1] === band
+      ? (diameter === 110 && coilLength.valueAsNumber === 100 ? 'Ваш пример Ø110' : 'Примерные размеры из каталога')
+      : 'Размеры по вводу';
+    const warning = !valid ? 'Укажите наружный диаметр и ширину бухты по обвязке.'
+      : !fits ? 'С этими размерами бухта на ребре не помещается в кузов.' : '';
+    results.innerHTML = `<span><small>Поперёк кузова</small><strong>${number(across)} шт.</strong></span>
+      <span><small>Рядов по длине</small><strong>${number(rows)}</strong></span>
+      <span><small>Всего на ребре</small><strong>${number(count)} шт.</strong></span>
+      ${valid ? `<span><small>${presetLabel}</small><strong>Ø${number(outer)} × ${number(band)} мм</strong></span>` : ''}
+      ${previewRows < rows ? `<span><small>Под 45° показано рядов</small><strong>${number(previewRows)} из ${number(rows)}</strong></span>` : ''}
+      ${warning ? `<strong class="overload" role="alert">${warning}</strong>` : ''}
+      ${massSummary([{diameter,sdr:17,requested:count,loaded:count,length:coilLength.valueAsNumber,kgPerMetre,color:'#aaa'}])}`;
   }
 
   function draw() {
@@ -708,11 +752,12 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     }
     groupSection.hidden = coils;
     telescopeGap.closest('label').hidden = true;
-    if (coils) root.querySelector('header span').textContent = 'ПНД · Ø110 мм · SDR 17';
+    if (coils) root.querySelector('header span').textContent = `ПНД · Ø${coilDiameter.value} мм · SDR 17`;
     diameterField.closest('label').hidden = coils;
     sdrField.closest('label').hidden = coils;
     root.querySelector('.coil-vehicle').hidden = !coils;
-    coilLength.closest('label').hidden = !coils;
+    for (const field of [coilLength,coilDiameter,coilOuter,coilBand]) field.closest('label').hidden = !coils;
+    if (!coils) coilMass.closest('label').hidden = true;
     vehicle.closest('label').hidden = coils;
     for (const field of [quantity,totalMetres,cutLength]) field.closest('label').hidden = coils;
     if (coils) {
