@@ -201,6 +201,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   const coilList = root.querySelector('.coil-group-list');
   const coilColors = ['#9bb5ca','#e6ab77','#93bc9a','#b9a2d2','#ebbecb','#e6d078'];
   let nextCoil = 0;
+  bindPositionOrder(coilList);
 
   function addCoilRow(diameter,count,removable) {
     const row = document.createElement('div');
@@ -215,6 +216,10 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <label>Ширина, мм<input data-coil-band type="number" min="1" step="1"></label>
       <label hidden>Масса 1 м, кг<input data-coil-mass type="number" min="0.001" step="any" placeholder="По паспорту"></label>
       ${removable ? '<button type="button" data-remove-pipe>Удалить</button>' : ''}
+      <div class="pipe-order" aria-label="Порядок загрузки бухт">
+        <button type="button" data-move-pipe="up" aria-label="Поднять позицию" title="Раньше в укладке">↑</button>
+        <button type="button" data-move-pipe="down" aria-label="Опустить позицию" title="Позже в укладке">↓</button>
+      </div>
       <span class="pipe-overflow" data-coil-warning role="status"></span>`;
     const selector = row.querySelector('[data-coil-diameter]');
     setOptions(selector,Object.keys(coilPresets).map(Number),diameter);
@@ -370,20 +375,31 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     manualOrder = false;
     draw();
   });
-  groupList.addEventListener('click', event => {
-    const button = event.target.closest('[data-move-pipe]');
-    if (!button) return;
-    const row = button.closest('.pipe-group');
-    const up = button.dataset.movePipe === 'up';
-    const neighbour = up ? row.previousElementSibling : row.nextElementSibling;
-    if (!neighbour) return;
-    manualOrder = true;
-    if (up) neighbour.before(row);
-    else neighbour.after(row);
-    draw();
-    const focusTarget = button.disabled ? row.querySelector(`[data-move-pipe="${up?'down':'up'}"]`) : button;
-    focusTarget.focus();
-  });
+  bindPositionOrder(groupList,() => { manualOrder = true; });
+
+  function bindPositionOrder(list,onMove) {
+    list.addEventListener('click', event => {
+      const button = event.target.closest('[data-move-pipe]');
+      if (!button) return;
+      const row = button.closest('.pipe-group');
+      const up = button.dataset.movePipe === 'up';
+      const neighbour = up ? row.previousElementSibling : row.nextElementSibling;
+      if (!neighbour) return;
+      onMove?.();
+      if (up) neighbour.before(row);
+      else neighbour.after(row);
+      draw();
+      const focusTarget = button.disabled ? row.querySelector(`[data-move-pipe="${up?'down':'up'}"]`) : button;
+      focusTarget.focus();
+    });
+  }
+
+  function updateOrderButtons(list) {
+    for (const row of list.children) {
+      row.querySelector('[data-move-pipe="up"]').disabled = !row.previousElementSibling;
+      row.querySelector('[data-move-pipe="down"]').disabled = !row.nextElementSibling;
+    }
+  }
   const groupColors = ['#fff','#94bce2','#efc181','#9dcdac','#c7a9df','#ecc0cd'];
   const palette = [
     ['Белый','#fff'], ['Голубой','#94bce2'], ['Оранжевый','#efc181'],
@@ -699,6 +715,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   }
 
   function drawCoils() {
+    updateOrderButtons(coilList);
     const bodyWidth = 2450, bodyHeight = 2700, bodyLength = 13600;
     const groups = [...coilList.children].map(row => {
       const diameter = Number(row.querySelector('[data-coil-diameter]').value);
@@ -868,10 +885,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       const group = groups.at(-1);
       group.bore = readBore(group,row.querySelector('[data-wall]'),row.querySelector('[data-bore]'));
     }
-    for (const row of groupList.children) {
-      row.querySelector('[data-move-pipe="up"]').disabled = !row.previousElementSibling;
-      row.querySelector('[data-move-pipe="down"]').disabled = !row.nextElementSibling;
-    }
+    updateOrderButtons(groupList);
     const {diameter,requested:quantityRequested,color:baseColor} = groups[0];
     const rise = diameter * Math.sqrt(3) / 2;
     const first = groups[0];
