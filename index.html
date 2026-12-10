@@ -46,7 +46,6 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     <div class="color-field extra-color" hidden>Цвет дополнительного ряда<select name="extraColor" hidden></select></div>
     <button type="button" class="add-pipe-group">+ Добавить тип трубы</button>
   </section>
-  <div class="load-mass" role="status"><span>Масса всей партии</span> <strong data-total-mass>—</strong></div>
   <div class="views">
     <section><h2>Строго сзади</h2><svg viewBox="0 0 370 250" role="img" aria-label="Поперечное сечение загрузки"></svg></section>
     <section><h2>Схема под 45°</h2><svg viewBox="0 0 370 250" role="img" aria-label="Объёмная схема загрузки сзади-сбоку"></svg></section>
@@ -89,8 +88,6 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   #pipe-load .pipe-group { display:flex; flex-wrap:wrap; align-items:end; gap:8px 12px; margin-bottom:8px }
   #pipe-load .pipe-groups button { font:inherit; padding:7px 10px; border:1px solid #aaa; border-radius:5px; background:#fff; color:#181818; cursor:pointer }
   #pipe-load .group-key { display:inline-block; width:12px; height:12px; border:1px solid #333; border-radius:50%; margin-right:5px; vertical-align:-1px }
-  #pipe-load .load-mass { display:flex; align-items:baseline; flex-wrap:wrap; gap:7px 18px; padding:14px 22px; border-bottom:1px solid #ddd }
-  #pipe-load .load-mass strong { color:#111; font-size:clamp(23px,4vw,34px); font-variant-numeric:tabular-nums }
   #pipe-load .position-mass { align-self:end; padding:8px 0; font-size:13px; font-weight:600 }
   #pipe-load .telescope-badge { display:flex; flex-wrap:wrap; align-items:center; gap:4px; align-self:end; padding:7px 9px; border:1px solid #b9cedd; border-radius:5px; background:#eef5fa; color:#17354b; font-size:12px; font-weight:600 }
   #pipe-load .views { display:grid; grid-template-columns:1fr 1fr }
@@ -170,10 +167,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     }
     const checked = loaded !== null && hasLimit;
     const over = checked && loaded > max + 1e-7;
-    const headline = root.querySelector('[data-total-mass]');
-    const headlineText = requested === null ? '—' : renderMass(requested);
-    if (headline.textContent !== headlineText) headline.textContent = headlineText;
-    return `<span><small>Масса груза на схеме</small><strong>${renderMass(loaded)}</strong></span>
+    return `<span><small>Масса всей партии</small><strong>${renderMass(requested)}</strong></span>
+      <span><small>Масса груза на схеме</small><strong>${renderMass(loaded)}</strong></span>
       ${checked && !over ? `<span><small>Запас грузоподъёмности</small><strong>≈ ${number(max-loaded)} кг</strong></span>` : ''}
       ${over ? `<strong class="overload" role="alert">Груз на схеме превышает грузоподъёмность на ${number(loaded-max)} кг.</strong>` : ''}`;
   }
