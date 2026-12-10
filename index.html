@@ -70,7 +70,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   #pipe-load select { font:inherit; font-size:14px; background:white; border:1px solid #aaa; padding:7px 10px; border-radius:5px }
   #pipe-load .stake { display:flex; align-items:center; min-height:34px }
   #pipe-load .stake[hidden] { display:none }
-  #pipe-load [hidden] { display:none }
+  #pipe-load [hidden] { display:none!important }
   #pipe-load .coil-vehicle { align-self:center }
   #pipe-load input { accent-color:#171717 }
   #pipe-load input[type=number] { font:inherit; font-size:14px; width:76px; padding:7px 8px; border:1px solid #aaa; border-radius:5px }
@@ -512,7 +512,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       for (const offset of [0, available % group.diameter, radius]) {
         for (let x = radius + offset; x <= width-radius; x += group.diameter) centers.add(x);
       }
-      const lanes = [...centers].map(x => ({x, y:radius}));
+      // Fill tied positions from left to right so rows stay contiguous.
+      const lanes = [...centers].sort((left,right) => left-right).map(x => ({x,y:radius}));
       function raiseLanes(pipe) {
         for (const lane of lanes) {
           const reach = radius + pipe.radius;
