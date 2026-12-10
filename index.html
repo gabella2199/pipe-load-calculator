@@ -23,6 +23,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     <label>Платформа<select name="vehicle"><option value="flat">Длинномер</option><option value="box">Фура</option></select></label>
     <label class="stake"><input name="stakes" type="checkbox" checked> Коники</label>
     <label class="stake"><input name="telescope" type="checkbox"> Телескопирование</label>
+    <label hidden>Зазор по диаметру, мм<input name="telescopeGap" type="number" min="0" step="any" value="0"></label>
     <label>Высота коников, м<input name="stakeHeight" type="number" min="0.001" max="2" step="any" value="1.5"></label>
   </div>
   <section class="pipe-groups" aria-labelledby="pipe-groups-title">
@@ -36,6 +37,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <label>Длина отрезка, м<input name="cutLength" type="number" min="0.001" step="any" value="12"></label>
       <div class="color-field">Цвет трубы<select name="pipeColor" hidden></select></div>
       <label hidden>Масса 1 м, кг<input data-main-mass type="number" min="0.001" step="any" placeholder="По паспорту"></label>
+      <label hidden>Стенка, мм<input data-main-wall type="number" min="0.001" step="any" placeholder="По паспорту"></label>
+      <span class="position-mass" data-main-bore hidden></span>
       <span class="position-mass" data-main-position-mass></span>
       <span class="pipe-overflow" data-main-overflow role="status"></span>
     </div>
@@ -108,6 +111,9 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   const root = document.getElementById('pipe-load');
   const cargo = root.querySelector('[name=cargo]');
   const telescope = root.querySelector('[name=telescope]');
+  const telescopeGap = root.querySelector('[name=telescopeGap]');
+  const mainWall = root.querySelector('[data-main-wall]');
+  for (const field of [telescopeGap,mainWall]) field.addEventListener('input',draw);
   const payload = root.querySelector('[name=payloadTonnes]');
   const coilLength = root.querySelector('[name=coilLength]');
   const mainMass = root.querySelector('[data-main-mass]');
@@ -310,6 +316,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <div class="color-field">Цвет трубы<select data-color aria-label="Цвет позиции ${groupId + 1}" hidden></select></div>
       <button type="button" data-remove-pipe aria-label="Удалить позицию ${groupId + 1}">Удалить</button>
       <label hidden>Масса 1 м, кг<input data-mass type="number" min="0.001" step="any" placeholder="По паспорту" aria-label="Масса одного метра позиции ${groupId + 1}, кг"></label>
+      <label hidden>Стенка, мм<input data-wall type="number" min="0.001" step="any" placeholder="По паспорту"></label>
+      <span class="position-mass" data-bore hidden></span>
       <span class="position-mass" data-position-mass></span>
       <span class="pipe-overflow" data-overflow role="status"></span>`;
     setOptions(row.querySelector('[data-diameter]'), diameters, 110);
@@ -318,6 +326,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     row.querySelector('[data-remove-pipe]').addEventListener('click', () => { row.remove(); draw(); });
     bindQuantity(row.querySelector('[data-count]'), row.querySelector('[data-metres]'), row.querySelector('[data-length]'));
     row.querySelector('[data-mass]').addEventListener('input',draw);
+    row.querySelector('[data-wall]').addEventListener('input',draw);
     groupList.append(row);
     draw();
     row.querySelector('[data-diameter]').focus();
@@ -360,34 +369,71 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     return count;
   }
 
-  function pipeSpec(group) {
-    return {radius:group.diameter / 2,ratio:1-2/group.sdr,color:group.color,length:group.length};
+  // Номинальная толщина стенки из той же таблицы ФС-Синтез и в том же порядке SDR.
+  const wallSizes = {
+    20:[null,null,null,null,2,2.3],25:[null,null,null,2,2.3,2.8],
+    32:[null,null,2,2.4,3,3.6],40:[null,2,2.4,3,3.7,4.5],
+    50:[2,2.4,3,3.7,4.6,5.6],63:[2.5,3,3.8,4.7,5.8,7.1],
+    75:[2.9,3.6,4.5,5.6,6.8,8.4],90:[3.5,4.3,5.4,6.7,8.2,10.1],
+    110:[4.2,5.3,6.6,8.1,10,12.3],125:[4.8,6,7.4,9.2,11.4,14],
+    140:[5.4,6.7,8.3,10.3,12.7,15.7],160:[6.2,7.7,9.5,11.8,14.6,17.9],
+    180:[6.9,8.6,10.7,13.3,16.4,20.1],200:[7.7,9.6,11.9,14.7,18.2,22.4],
+    225:[8.6,10.8,13.4,16.6,20.5,25.2],250:[9.6,11.9,14.8,18.4,22.7,27.9],
+    280:[10.7,13.4,16.6,20.6,25.4,31.3],315:[12.1,15,18.7,23.2,28.6,35.2],
+    355:[13.6,16.9,21.1,26.1,32.2,39.7],400:[15.3,19.1,23.7,29.4,36.3,44.7],
+    450:[17.2,21.5,26.7,33.1,40.9,50.3],500:[19.1,23.9,29.7,36.8,45.4,55.8],
+    560:[21.4,26.7,33.2,41.2,50.8,62.5],630:[24.1,30,37.4,46.3,57.2,70],
+    710:[27.2,33.9,42.1,52.2,64.5],800:[30.6,38.1,47.4,58.8,72.6],
+    900:[34.4,42.9,53.3,66.1],1000:[38.2,47.7,59.3,73.5],
+    1200:[45.9,57.2,71.1],1400:[50.7,66.7,83],1600:[58,76.2,94.8]
+  };
+
+  function readBore(group,field,label) {
+    const {diameter,sdr} = group;
+    field.closest('label').hidden = !telescope.checked;
+    label.hidden = !telescope.checked;
+    const key = `${diameter}/${sdr}`;
+    if (field.dataset.size !== key) {
+      field.dataset.size = key;
+      field.value = wallSizes[diameter]?.[massRatios.indexOf(sdr)] ?? '';
+    }
+    const wall = field.valueAsNumber;
+    field.max = String(diameter / 2 - .001);
+    const bore = wall > 0 && wall < diameter / 2 ? Number((diameter - 2*wall).toPrecision(12)) : null;
+    label.textContent = bore === null ? 'Укажите толщину стенки' : `Внутренний Ø${formatMetres(bore)} мм`;
+    return bore;
   }
 
-  function insertNested(group, placed) {
+  function fitsInside(inner,outer,gap) {
+    return inner.length > 0 && inner.length <= outer.length && outer.bore != null
+      && outer.bore > 2*inner.radius && outer.bore - 2*inner.radius >= gap - 1e-8;
+  }
+
+  function pipeSpec(group) {
+    return {radius:group.diameter / 2,ratio:group.bore == null ? 1-2/group.sdr : group.bore/group.diameter,color:group.color,length:group.length,bore:group.bore};
+  }
+
+  function insertNested(group, placed, gap) {
     const inner = pipeSpec(group);
     if (!(inner.length > 0) || group.loaded >= group.requested) return 0;
     const hosts = placed.map(pipe => {
       while (pipe.inner) pipe = pipe.inner;
       return pipe;
-    }).filter(pipe => {
-      const wall = Math.ceil(pipe.radius * (1-pipe.ratio) * 10 - 1e-7) / 10;
-      return inner.radius < pipe.radius - wall && inner.length <= pipe.length;
-    }).sort((a,b) => a.radius - b.radius);
+    }).filter(pipe => fitsInside(inner,pipe,gap)).sort((a,b) => a.radius - b.radius);
     const count = Math.min(hosts.length, group.requested - group.loaded);
     for (let index = 0; index < count; index++) hosts[index].inner = {...inner};
     group.loaded += count;
     return count;
   }
 
-  function layMixed(groups, width, limit, restrained, extraRow, telescoped) {
+  function layMixed(groups, width, limit, restrained, extraRow, telescoped, gap) {
     const placed = [];
     const previewMax = 1800;
     let previewLimited = false;
     const ordered = [...groups].sort((a,b) => b.diameter - a.diameter);
     let nestedCount = 0;
     for (const group of ordered) {
-      if (telescoped) nestedCount += insertNested(group,placed);
+      if (telescoped) nestedCount += insertNested(group,placed,gap);
       if (group.loaded >= group.requested) continue;
       const radius = group.diameter / 2;
       const available = width - group.diameter;
@@ -422,7 +468,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     }
     const extraCount = extraRow && !previewLimited && groups.some(group => group.loaded < group.requested)
       ? addMixedTopRow(placed,groups,width,limit,extraRow.ceiling,extraRow.color,previewMax) : 0;
-    if (telescoped && extraCount) for (const group of ordered) nestedCount += insertNested(group,placed);
+    if (telescoped && extraCount) for (const group of ordered) nestedCount += insertNested(group,placed,gap);
     return {placed,previewLimited,extraCount,nestedCount};
   }
   const number = value => new Intl.NumberFormat('ru-RU').format(Math.round(value));
@@ -553,6 +599,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     }
     groupSection.hidden = coils;
     telescope.closest('label').hidden = coils;
+    telescopeGap.closest('label').hidden = coils || !telescope.checked;
     const diameter = Number(diameterField.value);
     const sdr = Number(sdrField.value);
     const rise = diameter * Math.sqrt(3) / 2;
@@ -639,6 +686,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     mainColorKey.style.background = mainColor.value;
     const groups = [{diameter,sdr,requested:quantityRequested,loaded:0,color:mainColor.value,
       length:cutLength.valueAsNumber,kgPerMetre:massPerMetre(diameter,sdr,mainMass),notice:root.querySelector('[data-main-overflow]'),massLabel:root.querySelector('[data-main-position-mass]')}];
+    groups[0].bore = readBore(groups[0],mainWall,root.querySelector('[data-main-bore]'));
     for (const row of groupList.children) {
       const color = row.querySelector('[data-color]').value;
       row.querySelector('.group-key').style.background = color;
@@ -655,15 +703,18 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         massLabel:row.querySelector('[data-position-mass]'),
         color
       });
+      const group = groups.at(-1);
+      group.bore = readBore(group,row.querySelector('[data-wall]'),row.querySelector('[data-bore]'));
     }
+    const gap = Math.max(0,telescopeGap.valueAsNumber || 0);
     const arrangement = mixed
-      ? layMixed(groups,width,withStakes ? stakeHeight : limit,withStakes,box ? {ceiling:limit,color:extraColor.value} : null,telescope.checked)
+      ? layMixed(groups,width,withStakes ? stakeHeight : limit,withStakes,box ? {ceiling:limit,color:extraColor.value} : null,telescope.checked,gap)
       : null;
     const extraCount = arrangement?.extraCount ?? singleExtraCount;
     extraColor.closest('.color-field').hidden = extraCount === 0;
     const extraNotice = extraCount ? `<strong class="extra-row"><i class="group-key" style="background:${extraColor.value}"></i>Дополнительный ряд в ложбинах · ${number(extraCount)} шт.</strong>` : '';
     const load = mixed ? arrangement.placed : pipes.map(([x,y], index) => ({
-      x,y,radius:diameter/2,ratio:innerRatio,color:index >= baseDrawn ? extraColor.value : mainColor.value
+      x,y,radius:diameter/2,ratio:telescope.checked && groups[0].bore != null ? groups[0].bore/diameter : innerRatio,color:index >= baseDrawn ? extraColor.value : mainColor.value
     }));
     if (!mixed) groups[0].loaded = load.length;
     for (const group of groups) {
@@ -780,6 +831,14 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     });
     if (mixed) {
       const requested = groups.reduce((sum,group) => sum + group.requested,0);
+      const compatible = new Set();
+      if (telescope.checked) for (const outer of groups) {
+        for (const inner of groups) {
+          if (!outer.requested || !inner.requested || !fitsInside(pipeSpec(inner),outer,gap)) continue;
+          const label = group => `Ø${group.diameter} SDR ${group.sdr.toLocaleString('ru-RU')}`;
+          compatible.add(`${label(inner)} → ${label(outer)} (${formatMetres(outer.bore-inner.diameter)} мм)`);
+        }
+      }
       const loaded = groups.reduce((sum,group) => sum + group.loaded,0);
       const excess = requested - loaded;
       results.innerHTML = `<span><small>На схеме</small><strong>${number(loaded)} из ${number(requested)} шт.</strong></span>
@@ -787,6 +846,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         <span><small>Высота без подкладок</small><strong>${number(height)} мм</strong></span>
         ${groups.map(group => `<span><small><i class="group-key" style="background:${group.color}"></i>Ø${group.diameter} · SDR ${group.sdr.toLocaleString('ru-RU')}</small>
           <strong>${number(group.loaded)} из ${number(group.requested)} шт.${group.length >= 0.001 ? ' · ' + formatMetres(group.loaded * group.length) + ' м' : ''}</strong></span>`).join('')}
+        ${telescope.checked ? `<span><small>Подходящие пары и зазор по диаметру</small><strong>${[...compatible].join(' · ') || 'Подходящих пар по введённым размерам нет'}</strong></span>` : ''}
         ${massSummary(groups)}
         ${extraNotice}
         ${excess > 0 ? `<strong class="overload" role="alert">${arrangement.previewLimited ? 'Достигнут предел отображения схемы.' : 'Остаток при этой раскладке.'} Не показано: ${number(excess)} шт.</strong>` : ''}`;
