@@ -22,6 +22,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     <label>Грузоподъёмность, т<input name="payloadTonnes" type="number" min="0.001" step="any" placeholder="По машине"></label>
     <label>Платформа<select name="vehicle"><option value="flat">Длинномер</option><option value="box">Фура</option></select></label>
     <label class="stake"><input name="stakes" type="checkbox" checked> Коники</label>
+    <label class="stake"><input name="telescope" type="checkbox"> Телескопирование</label>
     <label>Высота коников, м<input name="stakeHeight" type="number" min="0.001" max="2" step="any" value="1.5"></label>
   </div>
   <section class="pipe-groups" aria-labelledby="pipe-groups-title">
@@ -106,6 +107,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
 (() => {
   const root = document.getElementById('pipe-load');
   const cargo = root.querySelector('[name=cargo]');
+  const telescope = root.querySelector('[name=telescope]');
   const payload = root.querySelector('[name=payloadTonnes]');
   const coilLength = root.querySelector('[name=coilLength]');
   const mainMass = root.querySelector('[data-main-mass]');
@@ -349,7 +351,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         if (x < left.x - 1e-6 || x > right.x + 1e-6 || x < radius - 1e-6 || x > width-radius + 1e-6
           || y <= Math.max(stakeHeight,left.y,right.y) + 1e-6 || y + radius > ceiling + 1e-6) continue;
         if (placed.some(pipe => Math.hypot(pipe.x-x,pipe.y-y) < pipe.radius+radius-1e-6)) continue;
-        placed.push({x,y,radius,ratio:1-2/group.sdr,color});
+        placed.push({x,y,...pipeSpec(group),color});
         group.loaded++;
         count++;
         break;
@@ -358,11 +360,35 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     return count;
   }
 
-  function layMixed(groups, width, limit, restrained, extraRow) {
+  function pipeSpec(group) {
+    return {radius:group.diameter / 2,ratio:1-2/group.sdr,color:group.color,length:group.length};
+  }
+
+  function insertNested(group, placed) {
+    const inner = pipeSpec(group);
+    if (!(inner.length > 0) || group.loaded >= group.requested) return 0;
+    const hosts = placed.map(pipe => {
+      while (pipe.inner) pipe = pipe.inner;
+      return pipe;
+    }).filter(pipe => {
+      const wall = Math.ceil(pipe.radius * (1-pipe.ratio) * 10 - 1e-7) / 10;
+      return inner.radius < pipe.radius - wall && inner.length <= pipe.length;
+    }).sort((a,b) => a.radius - b.radius);
+    const count = Math.min(hosts.length, group.requested - group.loaded);
+    for (let index = 0; index < count; index++) hosts[index].inner = {...inner};
+    group.loaded += count;
+    return count;
+  }
+
+  function layMixed(groups, width, limit, restrained, extraRow, telescoped) {
     const placed = [];
     const previewMax = 1800;
     let previewLimited = false;
-    for (const group of [...groups].sort((a,b) => b.diameter - a.diameter)) {
+    const ordered = [...groups].sort((a,b) => b.diameter - a.diameter);
+    let nestedCount = 0;
+    for (const group of ordered) {
+      if (telescoped) nestedCount += insertNested(group,placed);
+      if (group.loaded >= group.requested) continue;
       const radius = group.diameter / 2;
       const available = width - group.diameter;
       const maxCenter = restrained ? Math.min(2700 - radius, limit) : limit - radius;
@@ -388,7 +414,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         }
         const best = lanes.reduce((best, lane) => lane.y < best.y - 1e-7 ? lane : best);
         if (best.y > maxCenter + 1e-7) break;
-        const pipe = {x:best.x,y:best.y,radius,ratio:1-2/group.sdr,color:group.color};
+        const pipe = {x:best.x,y:best.y,...pipeSpec(group)};
         placed.push(pipe);
         group.loaded++;
         raiseLanes(pipe);
@@ -396,7 +422,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     }
     const extraCount = extraRow && !previewLimited && groups.some(group => group.loaded < group.requested)
       ? addMixedTopRow(placed,groups,width,limit,extraRow.ceiling,extraRow.color,previewMax) : 0;
-    return {placed,previewLimited,extraCount};
+    if (telescoped && extraCount) for (const group of ordered) nestedCount += insertNested(group,placed);
+    return {placed,previewLimited,extraCount,nestedCount};
   }
   const number = value => new Intl.NumberFormat('ru-RU').format(Math.round(value));
   const diameterField = root.querySelector('[name=diameter]');
@@ -525,6 +552,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       payload.value = vehiclePayloads[payloadPlatform];
     }
     groupSection.hidden = coils;
+    telescope.closest('label').hidden = coils;
     const diameter = Number(diameterField.value);
     const sdr = Number(sdrField.value);
     const rise = diameter * Math.sqrt(3) / 2;
@@ -629,7 +657,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       });
     }
     const arrangement = mixed
-      ? layMixed(groups,width,withStakes ? stakeHeight : limit,withStakes,box ? {ceiling:limit,color:extraColor.value} : null)
+      ? layMixed(groups,width,withStakes ? stakeHeight : limit,withStakes,box ? {ceiling:limit,color:extraColor.value} : null,telescope.checked)
       : null;
     const extraCount = arrangement?.extraCount ?? singleExtraCount;
     extraColor.closest('.color-field').hidden = extraCount === 0;
@@ -699,11 +727,13 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
           }
         });
       }
-      load.forEach(({x,y,radius,ratio,color}) => {
-        const center = project(x,y);
-        const rx = radius * sx, ry = radius * scale;
-        shapes += circle(center,rx,ry,'#161616') + circle(center,rx*ratio,ry*ratio,color);
-      });
+      for (const outer of load) {
+        const center = project(outer.x,outer.y);
+        for (let pipe = outer; pipe; pipe = pipe.inner) {
+          const rx = pipe.radius * sx, ry = pipe.radius * scale;
+          shapes += circle(center,rx,ry,'#161616') + circle(center,rx*pipe.ratio,ry*pipe.ratio,pipe.color);
+        }
+      }
       if (angled && !box) {
         shapes += polygon([project(width,0),project(width,0,1),project(width,limit,1),project(width,limit)], '#999');
         for (const z of [.04,.38,.72,.98]) {
@@ -750,8 +780,10 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     });
     if (mixed) {
       const requested = groups.reduce((sum,group) => sum + group.requested,0);
-      const excess = requested - load.length;
-      results.innerHTML = `<span><small>На схеме</small><strong>${number(load.length)} из ${number(requested)} шт.</strong></span>
+      const loaded = groups.reduce((sum,group) => sum + group.loaded,0);
+      const excess = requested - loaded;
+      results.innerHTML = `<span><small>На схеме</small><strong>${number(loaded)} из ${number(requested)} шт.</strong></span>
+        ${telescope.checked ? `<span><small>Труб внутри других труб</small><strong>${number(arrangement.nestedCount)} шт.</strong></span>` : ''}
         <span><small>Высота без подкладок</small><strong>${number(height)} мм</strong></span>
         ${groups.map(group => `<span><small><i class="group-key" style="background:${group.color}"></i>Ø${group.diameter} · SDR ${group.sdr.toLocaleString('ru-RU')}</small>
           <strong>${number(group.loaded)} из ${number(group.requested)} шт.${group.length >= 0.001 ? ' · ' + formatMetres(group.loaded * group.length) + ' м' : ''}</strong></span>`).join('')}
