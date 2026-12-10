@@ -17,7 +17,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   <header><h1>Загрузка труб</h1><span>ПНД · Ø225 мм · SDR 17</span><div class="export-actions"><button type="button" class="print-button">Печать А4</button><button type="button" class="download-pdf">Скачать PDF</button></div></header>
   <div class="settings">
     <label>Груз<select name="cargo"><option value="pipes" selected>Отрезки ПНД</option><option value="coils">Бухты ПНД</option></select></label>
-    <span class="coil-vehicle">Фура</span>
+    <span class="coil-vehicle">Фура · без коников</span>
     <label>Грузоподъёмность, т<input name="payloadTonnes" type="number" min="0.001" step="any" placeholder="По машине"></label>
     <label>Платформа<select name="vehicle"><option value="flat">Длинномер</option><option value="box">Фура</option></select></label>
     <label class="stake"><input name="stakes" type="checkbox" checked> Коники</label>
@@ -716,7 +716,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
 
   function drawCoils() {
     updateOrderButtons(coilList);
-    const bodyWidth = 2450, bodyHeight = 2700, bodyLength = 13600;
+    const bodyWidth = 2400, bodyHeight = 2700, bodyLength = 13600;
     const groups = [...coilList.children].map(row => {
       const diameter = Number(row.querySelector('[data-coil-diameter]').value);
       const outer = row.querySelector('[data-coil-outer]').valueAsNumber;
@@ -805,8 +805,12 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         shapes += '<text x="32" y="244" font-size="11" fill="#333">Двери</text><text x="328" y="113" text-anchor="end" font-size="11" fill="#333">Перед фуры</text>';
       } else {
         shapes += line(project(0,bodyHeight),project(bodyWidth,bodyHeight));
+        const [left] = project(0,0);
+        const [right] = project(bodyWidth,0);
+        shapes += line([left,238],[right,238]) + line([left,235],[left,241]) + line([right,235],[right,241]);
+        shapes += `<text x="${(left+right)/2}" y="249" text-anchor="middle" font-size="11" fill="#333">Ширина кузова ${number(bodyWidth)} мм</text>`;
       }
-      svg.setAttribute('viewBox','0 0 370 250');
+      svg.setAttribute('viewBox','0 0 370 254');
       svg.innerHTML = shapes;
       svg.setAttribute('aria-label',angled ? 'Бухты уложены от передней стенки фуры' : 'Проекция рядов бухт сзади');
     });
