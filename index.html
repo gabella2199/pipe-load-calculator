@@ -664,7 +664,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       const wallShown = wall;
       const face = (x,y,w,h,z=0,fill='#515151') => polygon([project(x,y,z),project(x+w,y,z),project(x+w,y+h,z),project(x,y+h,z)],fill);
       const platform = '#d6d6d6';
-      let shapes = box && !angled ? rearWheels(project,width) : '';
+      let shapes = angled ? '' : rearWheels(project,width);
       if (angled) {
         shapes += polygon([project(0,0),project(width,0),project(width,0,1),project(0,0,1)], '#eee');
         shapes += polygon([project(width,0),project(width,0,1),project(width,-140,1),project(width,-140)], '#a8a8a8');
