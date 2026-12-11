@@ -65,11 +65,6 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <label class="stake"><input type="checkbox" name="nestCoils"> Матрёшка</label>
       <label hidden>Зазор бухт по диаметру, мм<input type="number" name="coilGap" min="0" step="any" value="20"></label>
     </div>
-    <div class="group-actions" style="align-items:center">
-      <label>Размеры бухт для автоподстановки<input type="file" accept=".json,application/json" data-coil-preset-file></label>
-      <button type="button" data-coil-preset-clear hidden>Забыть таблицу</button>
-      <span data-coil-preset-status role="status">Таблица не загружена. Можно ввести размеры вручную.</span>
-    </div>
     <div class="coil-group-list"></div>
     <div class="group-actions"><button type="button" class="add-coil-group">+ Добавить бухты</button></div>
   </section>
@@ -200,31 +195,45 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
 
   const coilSection = root.querySelector('.coil-groups');
   const coilList = root.querySelector('.coil-group-list');
-  const coilPresetInput = root.querySelector('[data-coil-preset-file]');
-  const coilPresetClear = root.querySelector('[data-coil-preset-clear]');
-  const coilPresetStatus = root.querySelector('[data-coil-preset-status]');
-  const coilPresetStorage = 'pipe-load:coil-presets:v1';
-  let coilPresetMap = new Map();
-
-  function parseCoilPresetFile(text) {
-    const {version, rows} = JSON.parse(text);
-    if (version !== 1 || !Array.isArray(rows) || !rows.length || rows.length > 5000) {
-      throw new Error('Некорректный формат таблицы');
-    }
-    const result = new Map();
-    for (const entry of rows) {
-      if (!Array.isArray(entry) || entry.length !== 6) throw new Error('Некорректная строка таблицы');
-      const [d, sdr, length, outer, band, bore] = entry;
-      if (![d, sdr, length, outer, band].every(v => Number.isFinite(v) && v > 0) ||
-          outer < 2*d || band < d || (bore !== null && !(Number.isFinite(bore) && bore > 0 && bore < outer))) {
-        throw new Error('Некорректные размеры бухты');
-      }
-      const key = [d, sdr, length].join('/');
-      if (result.has(key)) throw new Error('Повторяющиеся размеры');
-      result.set(key, [outer, band, bore]);
-    }
-    return result;
-  }
+  // Factory coil dimensions in mm, keyed by pipe OD / SDR / coil length in m.
+  const coilPresetMap = new Map([
+    ["20/17/15",[540,110,460]],
+    ["20/17/25",[600,110,480]],
+    ["20/17/50",[580,220,460]],
+    ["20/17/100",[670,300,520]],
+    ["25/17/15",[590,140,470]],
+    ["25/17/25",[620,150,470]],
+    ["25/17/50",[650,260,500]],
+    ["25/17/100",[660,400,470]],
+    ["25/17/200",[1050,260,600]],
+    ["32/17/15",[930,150,560]],
+    ["32/17/25",[680,250,560]],
+    ["32/17/50",[750,300,570]],
+    ["32/17/100",[780,450,572]],
+    ["32/17/200",[1050,500,650]],
+    ["40/17/15",[1160,190,null]],
+    ["40/17/25",[760,210,null]],
+    ["40/17/50",[960,380,800]],
+    ["40/17/100",[1060,390,850]],
+    ["40/17/200",[1480,470,null]],
+    ["50/17/15",[1200,180,null]],
+    ["50/17/25",[1150,170,850]],
+    ["50/17/50",[1540,230,1260]],
+    ["50/17/100",[1610,320,1260]],
+    ["50/17/200",[1700,470,1060]],
+    ["63/9/400",[2500,650,1720]],
+    ["63/11/100",[1670,420,1240]],
+    ["63/17/50",[1680,290,1290]],
+    ["63/17/100",[1700,420,1320]],
+    ["63/17/200",[2150,460,1360]],
+    ["63/13.6/50",[1620,280,1250]],
+    ["63/13.6/100",[1670,360,1290]],
+    ["75/17/100",[2000,440,1360]],
+    ["90/17/100",[2550,480,2000]],
+    ["110/11/100",[2650,600,2000]],
+    ["110/17/100",[2650,600,2000]],
+    ["110/13.6/100",[2650,600,2000]]
+  ]);
 
   function syncCoilPreset(row) {
     const field = name => row.querySelector('[data-coil-' + name + ']');
@@ -241,48 +250,6 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       }
     });
   }
-
-  function showCoilPresetStatus(message) {
-    coilPresetClear.hidden = coilPresetMap.size === 0;
-    coilPresetStatus.textContent = message || (coilPresetMap.size
-      ? 'Таблица загружена. Размеры подставляются по диаметру, SDR и длине.'
-      : 'Таблица не загружена. Можно ввести размеры вручную.');
-  }
-
-  try {
-    const saved = localStorage.getItem(coilPresetStorage);
-    if (saved) coilPresetMap = parseCoilPresetFile(saved);
-  } catch {}
-  showCoilPresetStatus();
-
-  coilPresetInput.addEventListener('change', async () => {
-    const file = coilPresetInput.files[0];
-    coilPresetInput.value = '';
-    if (!file) return;
-    let message;
-    try {
-      if (file.size > 512000) throw new Error('Файл слишком большой');
-      const text = await file.text();
-      const next = parseCoilPresetFile(text);
-      coilPresetMap = next;
-      try { localStorage.setItem(coilPresetStorage, text); }
-      catch { message = 'Таблица загружена на эту вкладку. Браузер не разрешил сохранить её.'; }
-      [...coilList.children].forEach(syncCoilPreset);
-      draw();
-    } catch {
-      message = 'Не удалось загрузить таблицу. Выберите файл размеров в формате JSON.';
-    }
-    showCoilPresetStatus(message);
-  });
-
-  coilPresetClear.addEventListener('click', () => {
-    try { localStorage.removeItem(coilPresetStorage); }
-    catch { showCoilPresetStatus('Браузер не разрешил удалить сохранённую таблицу.'); return; }
-    coilPresetMap = new Map();
-    [...coilList.children].forEach(syncCoilPreset);
-    showCoilPresetStatus();
-    draw();
-  });
 
   const nestCoils = root.querySelector('[name=nestCoils]');
   const coilGap = root.querySelector('[name=coilGap]');
