@@ -61,6 +61,10 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   </section>
   <section class="pipe-groups coil-groups" hidden aria-labelledby="coil-groups-title">
     <h2 id="coil-groups-title">Бухты</h2>
+    <div class="group-actions">
+      <label class="stake"><input type="checkbox" name="nestCoils"> Матрёшка</label>
+      <label hidden>Зазор бухт по диаметру, мм<input type="number" name="coilGap" min="0" step="any" value="20"></label>
+    </div>
     <div class="coil-group-list"></div>
     <div class="group-actions"><button type="button" class="add-coil-group">+ Добавить бухты</button></div>
   </section>
@@ -191,6 +195,12 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
 
   const coilSection = root.querySelector('.coil-groups');
   const coilList = root.querySelector('.coil-group-list');
+  const nestCoils = root.querySelector('[name=nestCoils]');
+  const coilGap = root.querySelector('[name=coilGap]');
+  coilGap.addEventListener('input',draw);
+  function coilClearance() {
+    return coilGap.valueAsNumber >= 0 ? coilGap.valueAsNumber : 20;
+  }
   const coilColors = ['#9bb5ca','#e6ab77','#93bc9a','#b9a2d2','#ebbecb','#e6d078'];
   let nextCoil = 0;
   bindPositionOrder(coilList);
@@ -676,6 +686,66 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     return wheels + '</g>';
   }
 
+  function coilBatches(groups,gap,canFit) {
+    const make = (group,count,members=[group]) => ({
+      ...members[0],members,source:members[0],band:Math.max(...members.map(coil=>coil.band)),requested:count,loaded:0
+    });
+    if (!nestCoils.checked) return groups.map(group=>make(group,group.requested));
+    const batches = [];
+    const descending = [...groups].sort((a,b)=>(b.outer || 0)-(a.outer || 0));
+    for (const group of descending) {
+      let remaining = group.requested;
+      if (group.valid && remaining) {
+        const hosts = batches.filter(batch => {
+          const innerMost = batch.members.at(-1);
+          const clearance = innerMost.bore-group.outer;
+          return innerMost.bore !== null && clearance>0 && clearance>=gap-1e-7
+            && canFit({...batch,band:Math.max(batch.band,group.band)});
+        }).sort((a,b)=>a.members.at(-1).bore-b.members.at(-1).bore);
+        for (const host of hosts) {
+          if (!remaining) break;
+          const count = Math.min(remaining,host.requested);
+          const members = [...host.members,group];
+          if (count === host.requested) {
+            host.members = members;
+            host.band = Math.max(host.band,group.band);
+          } else {
+            host.requested -= count;
+            batches.push(make(host.source,count,members));
+          }
+          remaining -= count;
+        }
+      }
+      if (remaining) batches.push(make(group,remaining));
+    }
+    const order = new Map(groups.map((group,index)=>[group,index]));
+    return batches.sort((a,b)=>order.get(a.source)-order.get(b.source)||b.members.length-a.members.length);
+  }
+
+  function countCoilBatches(batches) {
+    const pairCounts = new Map();
+    let nested = 0;
+    for (const batch of batches) {
+      if (!batch.loaded) continue;
+      for (const [index,member] of batch.members.entries()) {
+        member.loaded += batch.loaded;
+        if (index === 0) continue;
+        nested += batch.loaded;
+        member.nested = (member.nested ?? 0)+batch.loaded;
+        const host = batch.members[index-1];
+        const label = `Ø${member.diameter} в Ø${host.diameter}`;
+        pairCounts.set(label,(pairCounts.get(label) ?? 0)+batch.loaded);
+      }
+    }
+    return {nested,pairCounts};
+  }
+
+  function coilNestingSummary(details) {
+    if (!nestCoils.checked) return '';
+    return `<span><small>Бухт внутри других бухт</small><strong>${number(details.nested)} шт.</strong></span>
+      ${details.pairCounts.size ? `<span><small>Вложения</small><strong>${[...details.pairCounts].map(([pair,count])=>pair+' · '+number(count)+' шт.').join('; ')}</strong></span>` : ''}`;
+  }
+
   function packCoils(groups,width,height,length) {
     const rows = [];
     let front = length;
@@ -720,14 +790,16 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   function drawCoil({group,left,z},project,angled) {
     let shapes = '';
     const {diameter,band,outer,color} = group;
+    const shellBand = group.source.band;
+    const shellLeft = left+(band-shellBand)/2;
     shapes += `<g data-coil="" data-diameter="${diameter}">`;
     if (angled) {
-      const right = left+band*.978;
+      const right = shellLeft+shellBand*.978;
       const ring = (x,radius) => Array.from({length:24},(_,i) => {
         const angle = i*Math.PI/12;
         return project(x,outer/2+radius*Math.sin(angle),z+radius*Math.cos(angle));
       });
-      const far = ring(left,outer/2);
+      const far = ring(shellLeft,outer/2);
       const near = ring(right,outer/2);
       const hollow = ring(right,group.bore === null ? outer*.36 : group.bore/2);
       shapes += polygon(far,color);
@@ -739,18 +811,30 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       }
       const loop = points => 'M'+points.map(point => point.join(',')).join('L')+'Z';
       shapes += `<path d="${loop(near)+loop(hollow)}" fill="${color}" fill-rule="evenodd" stroke="#272727"/>`;
+      for (const nested of group.members.slice(1)) {
+        const end = left+(band+nested.band)/2;
+        const rim = ring(end,nested.outer/2);
+        const opening = ring(end,nested.bore === null ? nested.outer*.36 : nested.bore/2);
+        shapes += `<path data-nested-coil="" d="${loop(rim)+loop(opening)}" fill="${nested.color}" fill-rule="evenodd" stroke="#fff" stroke-width=".7"/>`;
+      }
     } else {
-      const inner = band*.02, bevel = band*.14;
-      const xl = left+inner, xr = left+band-inner;
+      const inner = shellBand*.02, bevel = shellBand*.14;
+      const xl = shellLeft+inner, xr = shellLeft+shellBand-inner;
       shapes += `<path d="M${project(xl,0)}L${project(xr,0)}L${project(xr,outer*.89)}
-        Q${project(xr,outer)} ${project(left+band-bevel,outer)}H${project(left+bevel,outer)[0]}Q${project(xl,outer)} ${project(xl,outer*.89)}Z"
+        Q${project(xr,outer)} ${project(shellLeft+shellBand-bevel,outer)}H${project(shellLeft+bevel,outer)[0]}Q${project(xl,outer)} ${project(xl,outer*.89)}Z"
         fill="${color}" stroke="#333"/>`;
-      for (let offset = diameter; offset < band-inner; offset += diameter) {
-        shapes += line(project(left+offset,outer*.04),project(left+offset,outer*.95));
+      for (let offset = diameter; offset < shellBand-inner; offset += diameter) {
+        shapes += line(project(shellLeft+offset,outer*.04),project(shellLeft+offset,outer*.95));
       }
       for (const height of [outer*.22,outer*.76]) {
         shapes += polygon([project(xl,height),project(xr,height),project(xr,height+outer*.028),project(xl,height+outer*.028)],'#424242');
       }
+    }
+    if (!angled) for (const nested of group.members.slice(1)) {
+      const mid = left+band/2;
+      const [x,y] = project(mid-nested.band/2,(outer+nested.outer)/2);
+      const [right,bottom] = project(mid+nested.band/2,(outer-nested.outer)/2);
+      shapes += `<rect data-nested-coil="" x="${x}" y="${y}" width="${right-x}" height="${bottom-y}" rx="2" fill="${nested.color}" fill-opacity=".6" stroke="#333" stroke-dasharray="3 2"/>`;
     }
     shapes += '</g>';
     return shapes;
@@ -758,49 +842,60 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
 
   const mixedTrailer = {width:2400,height:2700,length:13600};
 
-  function packSideCoils(groups,body) {
-    const usable = groups.filter(g => g.requested && g.valid && g.outer <= body.height && g.band <= body.width);
-    const widthOf = side => usable.reduce((sum,g) => sum + g.band*g[side+'Count'],0);
-    const leftWidth = widthOf('left');
-    const rightWidth = widthOf('right');
-    const width = body.width-leftWidth-rightWidth;
+  function packSideCoils(batches,body) {
+    const types = new Map();
+    for (const batch of batches) {
+      if (!batch.requested || !batch.valid || batch.outer > body.height || batch.band > body.width) continue;
+      const entry = types.get(batch.source) ?? {band:0,batches:[]};
+      entry.band = Math.max(entry.band,batch.band);
+      entry.batches.push(batch);
+      types.set(batch.source,entry);
+    }
+    const widthOf = side => [...types].reduce((sum,[group,type])=>sum+type.band*group[side+'Count'],0);
+    const leftWidth = widthOf('left'), rightWidth = widthOf('right'), width = body.width-leftWidth-rightWidth;
     const coils = [];
     if (width < 0) return {leftWidth,rightWidth,width:0,coils,tooWide:true};
-    let leftEdge = 0;
-    let rightEdge = body.width;
-    for (const group of usable) {
+    let leftEdge = 0, rightEdge = body.width;
+    for (const [group,type] of types) {
       const lanes = [];
       for (let lane = 0; lane < Math.max(group.leftCount,group.rightCount); lane++) {
         if (lane < group.leftCount) {
           lanes.push({side:'left',left:leftEdge});
-          leftEdge += group.band;
+          leftEdge += type.band;
         }
         if (lane < group.rightCount) {
-          rightEdge -= group.band;
+          rightEdge -= type.band;
           lanes.push({side:'right',left:rightEdge});
         }
       }
-      if (lanes.length === 0) continue;
-      const depth = Math.floor(body.length/group.outer);
-      group.loaded = Math.min(group.requested,lanes.length*depth);
-      for (let i = 0; i < group.loaded && coils.length < 240; i++) {
-        const z = body.length-(Math.floor(i/lanes.length)+.5)*group.outer;
-        coils.push({group,z,...lanes[i%lanes.length]});
+      if (!lanes.length) continue;
+      const capacity = Math.floor(body.length/group.outer)*lanes.length;
+      let occupied = 0;
+      for (const batch of type.batches) {
+        batch.loaded = Math.min(batch.requested,capacity-occupied);
+        for (let i=0; i<batch.loaded && coils.length<240; i++) {
+          const slot = occupied+i;
+          const lane = lanes[slot%lanes.length];
+          const z = body.length-(Math.floor(slot/lanes.length)+.5)*group.outer;
+          coils.push({group:batch,z,side:lane.side,left:lane.left+(type.band-batch.band)/2});
+        }
+        occupied += batch.loaded;
       }
     }
-    coils.sort((a,b) => b.z-a.z || a.left-b.left);
+    coils.sort((a,b)=>b.z-a.z || a.left-b.left);
     return {leftWidth,rightWidth,width,coils,tooWide:false};
   }
 
   function packFlatCoils(groups,load,base,body) {
     const coils = [];
-    if (!load.length) return {coils,freeHeight:0,highest:base,supportWidth:0,total:0};
+    if (!load.length) return {coils,freeHeight:0,highest:base,supportWidth:0,total:0,nesting:countCoilBatches([])};
     const left = Math.min(...load.map(pipe => pipe.x-pipe.radius));
     const right = Math.max(...load.map(pipe => pipe.x+pipe.radius));
     const lengths = load.map(pipe => pipe.length * 1000);
     const span = Math.min(body.length,...lengths);
     const supportWidth = right-left;
     const freeHeight = Math.max(0,body.height-base);
+    const batches = coilBatches(groups,coilClearance(),group=>group.valid && group.outer<=supportWidth+1e-7 && group.outer<=span+1e-7 && group.band<=freeHeight+1e-7);
     const rows = [];
     const stacks = [];
     let front = body.length;
@@ -818,7 +913,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       highest = Math.max(highest,stack.top);
     }
 
-    for (const group of groups) {
+    for (const group of batches) {
       if (!group.requested || !group.valid || !(span > 0) || group.outer > supportWidth+1e-7 || group.band > freeHeight+1e-7) continue;
       for (const stack of stacks) {
         if (group.loaded >= group.requested) break;
@@ -838,27 +933,35 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         fillStack(stack,group);
       }
     }
-    const total = groups.reduce((sum,group) => sum+group.loaded,0);
+    const total = batches.reduce((sum,group) => sum+group.loaded,0);
     coils.sort((a,b) => b.z-a.z || a.y-b.y || a.x-b.x);
-    return {coils,freeHeight,highest,supportWidth,total};
+    return {coils,freeHeight,highest,supportWidth,total,nesting:countCoilBatches(batches)};
   }
 
   function drawFlatCoil({group,x,z,y},project,angled) {
     const {outer,band,color,diameter} = group;
     const radius = outer/2;
-    const top = y+band;
+    const shellBand = group.source.band;
+    const floor = y+(band-shellBand)/2;
+    const top = floor+shellBand;
     if (!angled) {
-      const [left,bottom] = project(x-radius,y);
+      const [left,bottom] = project(x-radius,floor);
       const [right,upper] = project(x+radius,top);
       let shape = `<rect x="${left}" y="${upper}" width="${right-left}" height="${bottom-upper}" rx="2" fill="${color}" stroke="#333"/>`;
-      for (let level=diameter; level<band; level+=diameter) shape += line(project(x-radius,y+level),project(x+radius,y+level));
+      for (let level=diameter; level<shellBand; level+=diameter) shape += line(project(x-radius,floor+level),project(x+radius,floor+level));
+      for (const nested of group.members.slice(1)) {
+        const y0 = y+(band-nested.band)/2;
+        const [x1,y1] = project(x-nested.outer/2,y0+nested.band);
+        const [x2,y2] = project(x+nested.outer/2,y0);
+        shape += `<rect data-nested-coil="" x="${x1}" y="${y1}" width="${x2-x1}" height="${y2-y1}" rx="2" fill="${nested.color}" fill-opacity=".6" stroke="#333" stroke-dasharray="3 2"/>`;
+      }
       return '<g data-flat-coil>'+shape+'</g>';
     }
     const ring = (level,r) => Array.from({length:32},(_,i) => {
       const angle = i*Math.PI/16;
       return project(x+r*Math.cos(angle),level,z+r*Math.sin(angle));
     });
-    const upper = ring(top,radius), lower = ring(y,radius), hole = ring(top,group.bore === null ? radius*.72 : group.bore/2);
+    const upper = ring(top,radius), lower = ring(floor,radius), hole = ring(top,group.bore === null ? radius*.72 : group.bore/2);
     const loop = points => 'M'+points.map(p=>p.join(',')).join('L')+'Z';
     let shape = '';
     for (let i=0; i<upper.length; i++) {
@@ -868,6 +971,12 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       }
     }
     shape += `<path d="${loop(upper)+loop(hole)}" fill="${color}" fill-rule="evenodd" stroke="#333" stroke-width="1"/>`;
+    for (const nested of group.members.slice(1)) {
+      const nestedTop = y+(band+nested.band)/2;
+      const rim = ring(nestedTop,nested.outer/2);
+      const opening = ring(nestedTop,nested.bore === null ? nested.outer*.36 : nested.bore/2);
+      shape += `<path data-nested-coil="" d="${loop(rim)+loop(opening)}" fill="${nested.color}" fill-rule="evenodd" stroke="#fff" stroke-width=".7"/>`;
+    }
     return '<g data-flat-coil>'+shape+'</g>';
   }
 
@@ -875,7 +984,9 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     updateOrderButtons(coilList);
     const bodyWidth = 2400, bodyHeight = 2700, bodyLength = 13600;
     const groups = readCoilGroups();
-    const {rows,freeLength} = packCoils(groups,bodyWidth,bodyHeight,bodyLength);
+    const batches = coilBatches(groups,coilClearance(),group=>group.valid && group.outer<=bodyHeight && group.band<=bodyWidth);
+    const {rows,freeLength} = packCoils(batches,bodyWidth,bodyHeight,bodyLength);
+    const nesting = countCoilBatches(batches);
     const coils = [];
     for (const row of rows) {
       for (const {group,count,x} of row.blocks) {
@@ -914,7 +1025,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
           polygon([project(x,0),project(x+65,0),project(x+65,bodyHeight),project(x,bodyHeight)],'#484848');
       }
       if (angled) {
-        shapes += '<text x="32" y="244" font-size="11" fill="#333">Двери</text><text x="328" y="113" text-anchor="end" font-size="11" fill="#333">Перед фуры</text>';
+        shapes += '<text x="32" y="244" font-size="11" fill="#333">Двери</text><text x="344" y="132" text-anchor="end" font-size="11" fill="#333">Перед фуры</text>';
       } else {
         shapes += line(project(0,bodyHeight),project(bodyWidth,bodyHeight));
         const [left] = project(0,0);
@@ -930,8 +1041,9 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <span><small>Рядов на ребре</small><strong>${number(rows.length)}</strong></span>
       <span><small>Свободно у дверей</small><strong>${number(freeLength)} мм</strong></span>
       ${groups.map(group => `<span><small><i class="group-key" style="background:${group.color}"></i>Ø${group.diameter} · SDR ${formatMetres(group.sdr)}</small>
-        <strong>${number(group.loaded)} из ${number(group.requested)} шт.</strong></span>`).join('')}
-      ${coils.length < loaded ? `<span><small>На схемах показано</small><strong>${number(coils.length)} из ${number(loaded)} шт.</strong></span>` : ''}
+        <strong>${number(group.loaded)} из ${number(group.requested)} шт.${group.nested ? ' · внутри '+number(group.nested) : ''}</strong></span>`).join('')}
+      ${coilNestingSummary(nesting)}
+      ${coils.length < loaded-nesting.nested ? `<span><small>На схемах показано мест</small><strong>${number(coils.length)} из ${number(loaded-nesting.nested)}</strong></span>` : ''}
       ${excess ? `<strong class="overload" role="alert">Не помещается: ${number(excess)} шт.</strong>` : ''}
       ${massSummary(groups)}`;
   }
@@ -948,6 +1060,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const coilsOnTop = combined && combinedLayout.value === 'top';
     combinedLayout.closest('label').hidden = !combined;
     coilSection.hidden = !coils && !combined;
+    coilGap.closest('label').hidden = !nestCoils.checked;
     for (const label of coilList.querySelectorAll('.side-count')) label.hidden = !combined || coilsOnTop;
     telescopeGap.closest('label').hidden = true;
     if (coils) root.querySelector('header span').textContent = 'Бухты ПНД · размеры по замеру';
@@ -966,7 +1079,10 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const withStakes = !combined && (box || stakes.checked);
     stakes.closest('label').hidden = box;
     const sideGroups = combined ? readCoilGroups() : [];
-    const sides = combined && !coilsOnTop ? packSideCoils(sideGroups,mixedTrailer) : null;
+    const sideBatches = combined && !coilsOnTop ? coilBatches(sideGroups,coilClearance(),group=>
+      group.valid && group.outer<=mixedTrailer.height && group.band<=mixedTrailer.width && group.leftCount+group.rightCount>0) : [];
+    const sides = combined && !coilsOnTop ? packSideCoils(sideBatches,mixedTrailer) : null;
+    const sideNesting = countCoilBatches(sideBatches);
     const width = combined ? sides?.width ?? mixedTrailer.width : withStakes ? 2250 : 2450;
     const bodyDrawingWidth = combined ? mixedTrailer.width : width;
     const cutOffset = sides?.leftWidth ?? 0;
@@ -1256,6 +1372,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         ${groups.map(group => `<span><small><i class="group-key" style="background:${group.color}"></i>Ø${group.diameter} · SDR ${group.sdr.toLocaleString('ru-RU')}</small>
           <strong>${number(group.loaded)} из ${number(group.requested)} шт.${group.length >= 0.001 ? ' · ' + formatMetres(group.loaded * group.length) + ' м' : ''}</strong></span>`).join('')}
         ${telescoped ? `<span><small>Подходящие пары и зазор по диаметру</small><strong>${[...compatible].join(' · ') || 'Подходящих пар по введённым размерам нет'}</strong></span>` : ''}
+        ${combined ? coilNestingSummary(topStack?.nesting ?? sideNesting) : ''}
         ${massSummary([...groups,...sideGroups])}
         ${extraNotice}
         ${excess > 0 ? `<strong class="overload" role="alert">${arrangement.previewLimited ? 'Достигнут предел отображения схемы.' : 'Остаток при этой раскладке.'} Не показано: ${number(excess)} шт.</strong>` : ''}`;
