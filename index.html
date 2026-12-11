@@ -136,7 +136,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   #pipe-load .pipe-group { gap:5px 8px; padding:5px 0 6px; margin:0; border-bottom:1px solid #e5e5e5 }
   #pipe-load .pipe-group > label:nth-child(2) { width:74px }
   #pipe-load .pipe-group > label:nth-child(3) { width:58px }
-  #pipe-load .coil-groups .pipe-group > label:nth-child(3) { width:72px }
+  #pipe-load .coil-groups .pipe-group > label:nth-child(3) { width:58px }
   #pipe-load .pipe-group-color { width:13px; height:30px }
   #pipe-load .color-picker { min-width:48px }
   #pipe-load .color-picker summary { min-height:30px; gap:6px; padding:5px 7px }
@@ -188,17 +188,6 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   const payload = root.querySelector('[name=payloadTonnes]');
   const mainMass = root.querySelector('[data-main-mass]');
   mainMass.addEventListener('input',draw);
-  const coilPresets = {
-    20:{50:[900,300],100:[900,300],150:[950,350],200:[1000,400]},
-    25:{50:[900,300],100:[1000,350],150:[1000,400],200:[1100,450]},
-    32:{50:[1000,350],100:[1050,450],150:[1100,450],200:[1100,530]},
-    40:{50:[1000,300],100:[1100,450],150:[1200,530],200:[1350,530]},
-    50:{50:[1300,400],100:[1350,450],150:[1400,530],200:[1550,530]},
-    63:{50:[1600,400],100:[1750,500],150:[1900,530],200:[2000,530]},
-    75:{50:[1800,400],100:[1900,530],150:[2100,530]},
-    90:{50:[2400,450],100:[2700,530]},
-    110:{50:[2500,530],100:[2550,575]}
-  };
 
   const coilSection = root.querySelector('.coil-groups');
   const coilList = root.querySelector('.coil-group-list');
@@ -212,11 +201,13 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     row.className = 'pipe-group';
     row.dataset.color = color;
     row.innerHTML = `<span class="pipe-group-color" aria-hidden="true"><i class="group-key" style="background:${color}"></i></span>
-      <label>Труба SDR 17, мм<select data-coil-diameter></select></label>
+      <label>Труба, мм<input data-coil-diameter type="number" min="1" step="any" value="${diameter}"></label>
+      <label>SDR<input data-coil-sdr type="number" min="1" step="any" value="17"></label>
       <label>Кол-во, шт.<input data-coil-count type="number" min="0" step="1" value="${count}"></label>
       <label>Трубы в бухте, м<input data-coil-length type="number" min="0.001" step="any" value="100"></label>
-      <label>Ø бухты, мм<input data-coil-outer type="number" min="1" step="1"></label>
-      <label>Ширина, мм<input data-coil-band type="number" min="1" step="1"></label>
+      <label>Ø бухты, мм<input data-coil-outer type="number" min="1" step="1" placeholder="По замеру"></label>
+      <label>Ширина, мм<input data-coil-band type="number" min="1" step="1" placeholder="По замеру"></label>
+      <label>Внутренний Ø, мм<input data-coil-bore type="number" min="1" step="1" placeholder="По замеру"></label>
       <label class="side-count" hidden>Слева поперёк<input data-coil-left type="number" min="0" step="1" value="1"></label>
       <label class="side-count" hidden>Справа поперёк<input data-coil-right type="number" min="0" step="1" value="1"></label>
       <label hidden>Масса 1 м, кг<input data-coil-mass type="number" min="0.001" step="any" placeholder="По паспорту"></label>
@@ -227,16 +218,6 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       </div>
       <span class="pipe-overflow" data-coil-warning role="status"></span>`;
     const selector = row.querySelector('[data-coil-diameter]');
-    setOptions(selector,Object.keys(coilPresets).map(Number),diameter);
-    const length = row.querySelector('[data-coil-length]');
-    const outer = row.querySelector('[data-coil-outer]');
-    const band = row.querySelector('[data-coil-band]');
-    function loadPreset() {
-      [outer.value,band.value] = coilPresets[selector.value]?.[length.valueAsNumber] ?? ['',''];
-    }
-    loadPreset();
-    selector.addEventListener('change',loadPreset);
-    length.addEventListener('change',loadPreset);
     for (const field of row.querySelectorAll('input')) field.addEventListener('input',draw);
     row.querySelector('[data-remove-pipe]')?.addEventListener('click',() => { row.remove(); draw(); });
     coilList.append(row);
@@ -725,11 +706,13 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       const outer = row.querySelector('[data-coil-outer]').valueAsNumber;
       const band = row.querySelector('[data-coil-band]').valueAsNumber;
       const requested = readCount(row.querySelector('[data-coil-count]'));
-      return {diameter,sdr:17,outer,band,requested,loaded:0,kind:'Бухты',
+      const sdr = Number(row.querySelector('[data-coil-sdr]').value);
+      const bore = row.querySelector('[data-coil-bore]').valueAsNumber;
+      return {diameter,sdr,outer,band,bore:bore > 0 && bore < outer ? bore : null,requested,loaded:0,kind:'Бухты',
         leftCount:readCount(row.querySelector('[data-coil-left]')),rightCount:readCount(row.querySelector('[data-coil-right]')),
-        valid:outer >= diameter*2 && band >= diameter,
+        valid:diameter > 0 && sdr > 0 && outer >= diameter*2 && band >= diameter,
         length:row.querySelector('[data-coil-length]').valueAsNumber,
-        kgPerMetre:massPerMetre(diameter,17,row.querySelector('[data-coil-mass]')),
+        kgPerMetre:massPerMetre(diameter,sdr,row.querySelector('[data-coil-mass]')),
         color:row.dataset.color,notice:row.querySelector('[data-coil-warning]')};
     });
   }
@@ -746,7 +729,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       });
       const far = ring(left,outer/2);
       const near = ring(right,outer/2);
-      const hollow = ring(right,outer*.36);
+      const hollow = ring(right,group.bore === null ? outer*.36 : group.bore/2);
       shapes += polygon(far,color);
       for (let i = 0; i < near.length; i++) {
         const next = (i+1)%near.length;
@@ -875,7 +858,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       const angle = i*Math.PI/16;
       return project(x+r*Math.cos(angle),level,z+r*Math.sin(angle));
     });
-    const upper = ring(top,radius), lower = ring(y,radius), hole = ring(top,radius*.72);
+    const upper = ring(top,radius), lower = ring(y,radius), hole = ring(top,group.bore === null ? radius*.72 : group.bore/2);
     const loop = points => 'M'+points.map(p=>p.join(',')).join('L')+'Z';
     let shape = '';
     for (let i=0; i<upper.length; i++) {
@@ -946,7 +929,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     results.innerHTML = `<span><small>Загружено</small><strong>${number(loaded)} из ${number(requested)} шт.</strong></span>
       <span><small>Рядов на ребре</small><strong>${number(rows.length)}</strong></span>
       <span><small>Свободно у дверей</small><strong>${number(freeLength)} мм</strong></span>
-      ${groups.map(group => `<span><small><i class="group-key" style="background:${group.color}"></i>Ø${group.diameter} · SDR 17</small>
+      ${groups.map(group => `<span><small><i class="group-key" style="background:${group.color}"></i>Ø${group.diameter} · SDR ${formatMetres(group.sdr)}</small>
         <strong>${number(group.loaded)} из ${number(group.requested)} шт.</strong></span>`).join('')}
       ${coils.length < loaded ? `<span><small>На схемах показано</small><strong>${number(coils.length)} из ${number(loaded)} шт.</strong></span>` : ''}
       ${excess ? `<strong class="overload" role="alert">Не помещается: ${number(excess)} шт.</strong>` : ''}
@@ -967,7 +950,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     coilSection.hidden = !coils && !combined;
     for (const label of coilList.querySelectorAll('.side-count')) label.hidden = !combined || coilsOnTop;
     telescopeGap.closest('label').hidden = true;
-    if (coils) root.querySelector('header span').textContent = 'Бухты ПНД · SDR 17';
+    if (coils) root.querySelector('header span').textContent = 'Бухты ПНД · размеры по замеру';
     diameterField.closest('label').hidden = coils;
     sdrField.closest('label').hidden = coils;
     root.querySelector('.coil-vehicle').hidden = !coils && !combined;
