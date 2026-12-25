@@ -1738,6 +1738,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   }
 
   function corrContacts(p,q,r,add) {
+    if (p.x > q.x) [p,q] = [q,p];
     const dx = q.x-p.x, dy = q.y-p.y;
     const distance = Math.hypot(dx,dy);
     const a = p.radius+r, b = q.radius+r;
@@ -1746,7 +1747,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const rise = Math.sqrt(Math.max(0,a*a-along*along));
     const x = p.x+(dx*along-dy*rise)/distance;
     const y = p.y+(dy*along+dx*rise)/distance;
-    if (x >= Math.min(p.x,q.x) && x <= Math.max(p.x,q.x) && y >= Math.max(p.y,q.y)-1e-6)
+    if (x > Math.min(p.x,q.x)+1e-6 && x < Math.max(p.x,q.x)-1e-6 && y >= Math.max(p.y,q.y)-1e-6)
       add(x,y);
   }
 
@@ -1784,7 +1785,9 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         if (dy <= reach) add(pipe.x+Math.sqrt(reach**2-dy**2),radius);
         for (const x of [radius,width-radius]) {
           const dx = x-pipe.x;
-          if (Math.abs(dx)<reach) add(x,pipe.y+Math.sqrt(reach**2-dx**2));
+          // A wall can restrain a pipe only when its lower support is inboard.
+          const inboard = x === radius ? dx < -1e-6 : dx > 1e-6;
+          if (inboard && Math.abs(dx)<reach) add(x,pipe.y+Math.sqrt(reach**2-dx**2));
         }
         contacts(pipe,index);
       };
