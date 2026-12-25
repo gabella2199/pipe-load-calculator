@@ -1737,22 +1737,64 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     return bundles;
   }
 
+  function corrContacts(p,q,r,add) {
+    const dx = q.x-p.x, dy = q.y-p.y;
+    const distance = Math.hypot(dx,dy);
+    const a = p.radius+r, b = q.radius+r;
+    if (distance > a+b || distance <= Math.abs(a-b)) return;
+    const along = (a*a-b*b+distance*distance)/(2*distance);
+    const rise = Math.sqrt(Math.max(0,a*a-along*along));
+    const x = p.x+(dx*along-dy*rise)/distance;
+    const y = p.y+(dy*along+dx*rise)/distance;
+    if (x >= Math.min(p.x,q.x) && x <= Math.max(p.x,q.x) && y >= Math.max(p.y,q.y)-1e-6)
+      add(x,y);
+  }
+
   function corrStack(bundles,groups,{width,height}) {
     const stack = {pipes:[],height:0,width:0};
-    let span = width;
+    const pipes = stack.pipes;
+    let left = width, right = 0;
     for (const group of groups) {
       const batch = bundles.filter(bundle => bundle[0] === group);
-      const d = group.diameter;
-      while (batch.length && stack.height+d <= height) {
-        const capacity = Math.min(Math.floor(width/d), Math.round(span/d));
-        const count = Math.ceil(batch.length/Math.ceil(batch.length/capacity));
-        span = count*d;
-        stack.width = Math.max(stack.width,span);
-        batch.splice(0,count).forEach((bundle,i) => {
-          stack.pipes.push({bundle,x:width/2-span/2+(i+.5)*d,y:stack.height+d/2});
-          bundle.forEach(pipe => pipe.loaded++);
-        });
-        stack.height += d;
+      if (!batch.length) continue;
+      const radius = group.diameter/2;
+      const candidates = [];
+      const add = (x,y) => {
+        if (x >= radius-1e-6 && x <= width-radius+1e-6 && y+radius <= height+1e-6 && clear({x,y}))
+          candidates.push({x,y});
+      };
+      const contacts = (pipe,index) => {
+        for (let i=0;i<index;i++) corrContacts(pipes[i],pipe,radius,add);
+      };
+      const supports = (pipe,index) => {
+        const reach = radius+pipe.radius;
+        const dy = pipe.y-radius;
+        if (dy <= reach) add(pipe.x+Math.sqrt(reach**2-dy**2),radius);
+        for (const x of [radius,width-radius]) {
+          const dx = x-pipe.x;
+          if (Math.abs(dx)<reach) add(x,pipe.y+Math.sqrt(reach**2-dx**2));
+        }
+        contacts(pipe,index);
+      };
+      const clear = point => pipes.every(p => Math.hypot(p.x-point.x,p.y-point.y)>=p.radius+radius-1e-6);
+      add(radius,radius);
+      pipes.forEach(supports);
+      for (const bundle of batch) {
+        candidates.sort((a,b) => Math.abs(a.y-b.y)<1e-6 ? a.x-b.x : a.y-b.y);
+        const position = candidates.shift();
+        if (!position) break;
+        const pipe = {...position,radius,bundle};
+        pipes.push(pipe);
+        bundle.forEach(item => item.loaded++);
+        left = Math.min(left,pipe.x-radius);
+        right = Math.max(right,pipe.x+radius);
+        stack.width = right-left;
+        stack.height = Math.max(stack.height,pipe.y+radius);
+        for (let i=candidates.length-1;i>=0;i--) {
+          const point = candidates[i];
+          if (Math.hypot(point.x-pipe.x,point.y-pipe.y)<2*radius-1e-6) candidates.splice(i,1);
+        }
+        supports(pipe,pipes.length-1);
       }
     }
     return stack;
@@ -1795,21 +1837,23 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     }
     for (const [stack,z] of [[front,start+cut],[rear,start]]) {
       const point = (x,y) => project(x,y,z);
-      for (const {bundle,x,y} of stack.pipes) {
+      const ordered = [...stack.pipes].sort((a,b) => a.x-b.x + (a.y-b.y)*1.5);
+      for (const {bundle,x,y} of ordered) {
         const outer = bundle[0];
         const radius = outer.diameter/2;
         // The socket is a schematic detail within the nominal outline.
         const shoulder = z + 300;
-        const body = radius * .89;
-        shapes += polygon([
-          project(x,y-body,shoulder),project(x,y-body,z+cut),
-          project(x,y+body,z+cut),project(x,y+body,shoulder)
-        ],outer.color);
-        shapes += polygon([
-          point(x,y-radius),project(x,y-radius,shoulder),
-          project(x,y+radius,shoulder),point(x,y+radius)
-        ],outer.color);
-        shapes += circle(project(x,y,shoulder),radius*.056,radius*.056,outer.color);
+        const cylinder = (from,to,r) => {
+          const [cx,cy] = project(x,y,from);
+          const [ex,ey] = project(x,y,to);
+          const angle = Math.atan2(ey-cy,ex-cx);
+          const dx = -Math.sin(angle)*r*.056, dy = Math.cos(angle)*r*.056;
+          const path = `M${cx+dx},${cy+dy} L${ex+dx},${ey+dy} A${r*.056},${r*.056} 0 0 0 ${ex-dx},${ey-dy} L${cx-dx},${cy-dy} Z`;
+          return `<path d="${path}" stroke="#333" stroke-width=".8" fill="${outer.color}"/>`+
+            `<path d="M${cx},${cy} L${ex},${ey} L${ex+dx},${ey+dy} L${cx+dx},${cy+dy} Z" fill="#222" opacity=".12"/>`;
+        };
+        shapes += cylinder(shoulder,z+cut,radius*.9);
+        shapes += cylinder(z,shoulder,radius);
       }
       shapes += corrEnds(stack,point,.056);
     }
