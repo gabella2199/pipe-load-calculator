@@ -1751,9 +1751,11 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   }
 
   function corrEnds(stack,project,scale) {
-    return stack.pipes.map(({bundle,x,y}) => bundle.map(pipe => {
+    return stack.pipes.map(({bundle,x,y}) => bundle.map((pipe,index) => {
       const radius = pipe.diameter*scale/2;
-      return circle(project(x,y),radius,radius,pipe.color);
+      const end = project(x,y);
+      return circle(end,radius,radius,pipe.color) +
+        (index === 0 ? circle(end,radius*.9,radius*.9,pipe.color) : '');
     }).join('')).join('');
   }
 
@@ -1770,23 +1772,35 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       label(185,242,`2 250 мм · ${rear.pipes.length} мест`);
     const project = (x,y,z=0) => [24+x*.056+z*.015,224-y*.056-z*.011];
     let shapes = polygon([project(0,0),project(2250,0),project(2250,0,13600),project(0,0,13600)],'#ddd');
-    for (const z of [0,6000,7600,13600]) shapes += line(project(0,0,z),project(2250,0,z));
+    for (const z of [0,1600,7600,13600]) shapes += line(project(0,0,z),project(2250,0,z));
     for (const x of [0,2250]) {
       for (const z of [0,4500,9100,13600]) {
         shapes += `<path d="M${project(x,0,z)} L${project(x,2200,z)}" stroke="#555" stroke-width="3"/>`;
       }
     }
-    for (const [stack,z] of [[front,7600],[rear,0]]) {
+    for (const [stack,z] of [[front,7600],[rear,1600]]) {
       const point = (x,y) => project(x,y,z);
       for (const {bundle,x,y} of stack.pipes) {
-        const radius = bundle[0].diameter/2;
-        shapes += polygon([point(x,y-radius),project(x,y-radius,z+6000),project(x,y+radius,z+6000),point(x,y+radius)],bundle[0].color);
+        const outer = bundle[0];
+        const radius = outer.diameter/2;
+        // The socket is a schematic detail within the nominal outline.
+        const shoulder = z + 300;
+        const body = radius * .89;
+        shapes += polygon([
+          project(x,y-body,shoulder),project(x,y-body,z+6000),
+          project(x,y+body,z+6000),project(x,y+body,shoulder)
+        ],outer.color);
+        shapes += polygon([
+          point(x,y-radius),project(x,y-radius,shoulder),
+          project(x,y+radius,shoulder),point(x,y+radius)
+        ],outer.color);
+        shapes += circle(project(x,y,shoulder),radius*.056,radius*.056,outer.color);
       }
       shapes += corrEnds(stack,point,.056);
     }
     views[1].setAttribute('viewBox','0 0 370 250');
-    views[1].innerHTML = shapes + label(89,243,`У дверей · 6 м · ${rear.pipes.length} мест`) +
-      label(123,48,`У кабины · 6 м · ${front.pipes.length} мест`);
+    views[1].innerHTML = shapes + label(120,243,`У дверей · 6 м · ${rear.pipes.length} мест`) +
+      label(99,48,`У кабины · 6 м · ${front.pipes.length} мест`);
   }
 
   function drawCorrugated() {
@@ -1816,7 +1830,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <span><small>Снаружи внутрь · оба участка</small><strong>${Array.from(chains,([key,count])=>count+' × '+key).join(' · ') || '—'}</strong></span>
       ${lines}${massSummary(groups.filter(g=>g.requested))}
       ${excess.length ? `<strong class="overload" role="alert">Лишних труб — ${number(requested-loaded)} шт. (${excess.join(', ')})</strong>` : ''}
-      <small>Расчёт по номинальным диаметрам без учёта раструбов. Для проверки массы укажите кг/м.</small>`;
+      <small>Расчёт по номинальным диаметрам. Раструбы показаны условно, их размеры в расчёте не учтены. Для проверки массы укажите кг/м.</small>`;
   }
 
   root.addEventListener('change', draw);
