@@ -1754,12 +1754,24 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const stack = {pipes:[],height:0,width:0};
     const pipes = stack.pipes;
     let left = width, right = 0;
-    for (const group of groups) {
+    const nest = corrSection.querySelector('[name=nestCorrugated]').checked;
+    const batches = [];
+    const leftovers = [];
+    groups.forEach((group,index) => {
       const batch = bundles.filter(bundle => bundle[0] === group);
-      if (!batch.length) continue;
+      if (!batch.length) return;
+      const hasOuter = nest && index > 0 && groups[index-1].requested > 0;
+      const base = hasOuter ? batch.filter(bundle => bundle.length > 1) : batch;
+      const extra = hasOuter ? batch.filter(bundle => bundle.length === 1) : [];
+      if (base.length) batches.push({group,batch:base,top:false});
+      if (extra.length) leftovers.push({group,batch:extra,top:true});
+    });
+    for (const {group,batch,top} of [...batches,...leftovers]) {
       const radius = group.diameter/2;
       const candidates = [];
+      const above = top && pipes.length > 0;
       const add = (x,y) => {
+        if (above && y <= radius+1e-6) return;
         if (x >= radius-1e-6 && x <= width-radius+1e-6 && y+radius <= height+1e-6 && clear({x,y}))
           candidates.push({x,y});
       };
@@ -1783,7 +1795,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         candidates.sort((a,b) => Math.abs(a.y-b.y)<1e-6 ? a.x-b.x : a.y-b.y);
         const position = candidates.shift();
         if (!position) break;
-        const pipe = {...position,radius,bundle};
+        const pipe = {...position,radius,bundle,top:above};
         pipes.push(pipe);
         bundle.forEach(item => item.loaded++);
         left = Math.min(left,pipe.x-radius);
@@ -1886,6 +1898,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const requested = groups.reduce((sum,g)=>sum+g.requested,0);
     const loaded = groups.reduce((sum,g)=>sum+g.loaded,0);
     const places = stacks[0].pipes.length + stacks[1].pipes.length;
+    const extraOnTop = stacks.reduce((sum,s) => sum+s.pipes.filter(p=>p.top).length,0);
     const chains = new Map();
     for (const stack of stacks) for (const {bundle} of stack.pipes) {
       const key = bundle.map(g=>'Ø'+g.diameter).join(' → ');
@@ -1897,6 +1910,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     results.innerHTML = `<span><small>На схеме</small><strong>${number(loaded)} из ${number(requested)} шт. · ${formatMetres(loaded*cut/1000)} м</strong></span>
       ${container ? `<span><small>После резки · вся партия</small><strong>${formatMetres(requested*cut/1000)} м · обрезки ${formatMetres(requested*(6000-cut)/1000)} м</strong></span>` : ''}
       <span><small>${container ? 'Свободно в рабочем объёме' : 'Свободно между кониками'}</small><strong>${corrFreeVolume}</strong></span>
+      ${extraOnTop ? `<span><small>Одиночные трубы сверху</small><strong>${number(extraOnTop)} шт.</strong></span>` : ''}
       <span><small>Мест / вложено</small><strong>${places} / ${loaded-places} шт.</strong></span>
       <span><small>Высота у дверей / ${container ? "в глубине" : "у кабины"}</small><strong>${stacks.map(s=>number(s.height)).join(' / ')} мм</strong></span>
       <span><small>Снаружи внутрь · оба участка</small><strong>${Array.from(chains,([key,count])=>count+' × '+key).join(' · ') || '—'}</strong></span>
