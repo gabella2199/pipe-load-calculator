@@ -1557,7 +1557,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         <th>Партия / на схеме, шт.</th><th>Метраж партии</th><th>Масса позиции</th></tr></thead>
         <tbody>${rows}</tbody></table>
       <div class="print-diagrams"><figure><figcaption>Строго сзади</figcaption></figure><figure><figcaption>Под 45°</figcaption></figure></div>
-      <div class="print-totals"><span>Масса всей партии <strong>${printMass(printGroups,'requested')}</strong></span>
+      <div class="print-totals">${cargo.value === 'corrugated' ? `<span>Свободно между кониками <strong>${corrFreeVolume}</strong></span>` : ''}<span>Масса всей партии <strong>${printMass(printGroups,'requested')}</strong></span>
         <span>Масса груза на схеме <strong>${printMass(printGroups,'loaded')}</strong></span></div>`;
     sheet.querySelectorAll('figure').forEach((figure,index) => {
       const printView = views[index].cloneNode(true);
@@ -1731,7 +1731,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   }
 
   function corrStack(bundles,groups) {
-    const stack = {pipes:[],height:0};
+    const stack = {pipes:[],height:0,width:0};
     let span = 2250;
     for (const group of groups) {
       const batch = bundles.filter(bundle => bundle[0] === group);
@@ -1740,6 +1740,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         const capacity = Math.min(Math.floor(2250/d), Math.round(span/d));
         const count = Math.ceil(batch.length/Math.ceil(batch.length/capacity));
         span = count*d;
+        stack.width = Math.max(stack.width,span);
         batch.splice(0,count).forEach((bundle,i) => {
           stack.pipes.push({bundle,x:1125-span/2+(i+.5)*d,y:stack.height+d/2});
           bundle.forEach(pipe => pipe.loaded++);
@@ -1803,6 +1804,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       label(99,48,`У кабины · 6 м · ${front.pipes.length} мест`);
   }
 
+  let corrFreeVolume = '';
   function drawCorrugated() {
     const groups = Array.from(corrList.children,(row,i) => {
       const [metres,kg] = row.querySelectorAll('input');
@@ -1813,6 +1815,10 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const bundles = corrBundles(groups);
     const stacks = [0,1].map(side => corrStack(bundles.filter((_,i)=>i%2===side),groups));
     corrViews(...stacks);
+    // Use the bounding box of each stack, including gaps between pipes.
+    const occupied = stacks.reduce((sum,stack) => sum + 6 * stack.width * stack.height / 1e6, 0);
+    const available = 13.6 * 2.25 * 2.2 - occupied;
+    corrFreeVolume = '≈ ' + available.toLocaleString('ru-RU',{maximumFractionDigits:1}) + ' м³';
     const requested = groups.reduce((sum,g)=>sum+g.requested,0);
     const loaded = groups.reduce((sum,g)=>sum+g.loaded,0);
     const places = stacks[0].pipes.length + stacks[1].pipes.length;
@@ -1825,12 +1831,13 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <strong>${number(g.loaded)} из ${number(g.requested)} шт.</strong></span>`).join('');
     const excess = groups.filter(g=>g.requested>g.loaded).map(g=>'Ø'+g.diameter+' — '+number(g.requested-g.loaded)+' шт.');
     results.innerHTML = `<span><small>На схеме</small><strong>${number(loaded)} из ${number(requested)} шт. · ${number(loaded*6)} м</strong></span>
+      <span><small>Свободно между кониками</small><strong>${corrFreeVolume}</strong></span>
       <span><small>Мест / вложено</small><strong>${places} / ${loaded-places} шт.</strong></span>
       <span><small>Высота у дверей / у кабины</small><strong>${stacks.map(s=>number(s.height)).join(' / ')} мм</strong></span>
       <span><small>Снаружи внутрь · оба участка</small><strong>${Array.from(chains,([key,count])=>count+' × '+key).join(' · ') || '—'}</strong></span>
       ${lines}${massSummary(groups.filter(g=>g.requested))}
       ${excess.length ? `<strong class="overload" role="alert">Лишних труб — ${number(requested-loaded)} шт. (${excess.join(', ')})</strong>` : ''}
-      <small>Расчёт по номинальным диаметрам. Раструбы показаны условно, их размеры в расчёте не учтены. Для проверки массы укажите кг/м.</small>`;
+      <small>Свободный объём в габаритах 13,6 × 2,25 × 2,2 м за вычетом штабелей. Расчёт по номинальным диаметрам. Раструбы показаны условно, их размеры в расчёте не учтены. Для проверки массы укажите кг/м.</small>`;
   }
 
   root.addEventListener('change', draw);
