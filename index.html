@@ -1723,9 +1723,11 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     groups.forEach((group,index) => {
       let remaining = group.requested;
       if (nest && index) {
-        for (const bundle of bundles) {
+        // Start with the closest available inner diameter, even across empty sizes.
+        const available = [...bundles].sort((a,b) => a.at(-1).diameter-b.at(-1).diameter);
+        for (const bundle of available) {
           if (!remaining) break;
-          if (bundle.at(-1) === groups[index-1]) {
+          if (bundle.at(-1).diameter > group.diameter) {
             bundle.push(group);
             remaining--;
           }
@@ -1761,7 +1763,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     groups.forEach((group,index) => {
       const batch = bundles.filter(bundle => bundle[0] === group);
       if (!batch.length) return;
-      const hasOuter = nest && index > 0 && groups[index-1].requested > 0;
+      const hasOuter = nest && groups.slice(0,index).some(outer => outer.requested > 0);
       const base = hasOuter ? batch.filter(bundle => bundle.length > 1) : batch;
       const extra = hasOuter ? batch.filter(bundle => bundle.length === 1) : [];
       if (base.length) batches.push({group,batch:base,top:false});
