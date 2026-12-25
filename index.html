@@ -1833,12 +1833,14 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const back = (x,y) => [185+(x-width/2)*(container ? .073 : .08),197-y*(container ? .073 : .08)];
     const identical = rear.pipes.length === front.pipes.length && rear.pipes.every((pipe,i) =>
       pipe.bundle.length === front.pipes[i].bundle.length && pipe.bundle.every((g,j)=>g === front.pipes[i].bundle[j]));
+    const showFront = container && !rear.pipes.length && front.pipes.length;
+    const visible = showFront ? front : rear;
     views[0].setAttribute('viewBox','0 0 370 250');
     views[0].innerHTML = (container ? "" : rearWheels(back,width)) +
       polygon([back(0,0),back(width,0),back(width,-100),back(0,-100)],'#ccc') +
       [0,width].map(x=>`<path d="M${back(x,0)} L${back(x,height)}" stroke="#333" stroke-width="5"/>`).join('') +
-      corrEnds(rear,back,container ? .073 : .08) + label(185,16,identical ? 'Оба участка одинаковы' : 'У дверей') +
-      label(185,242,`${number(width)} мм · ${rear.pipes.length} мест`);
+      corrEnds(visible,back,container ? .073 : .08) + label(185,16,identical ? 'Оба участка одинаковы' : showFront ? 'В глубине · у дверей пусто' : 'У дверей') +
+      label(185,242,`${number(width)} мм · ${visible.pipes.length} мест`);
     const project = (x,y,z=0) => [24+x*.056+z*.015,224-y*.056-z*(container ? .007 : .011)];
     let shapes = polygon([project(0,0),project(width,0),project(width,0,length),project(0,0,length)],'#ddd');
     for (const z of [0,start,start+cut,length]) shapes += line(project(0,0,z),project(width,0,z));
@@ -1894,7 +1896,15 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       return {diameter:corrSizes[i],color:corrColors[i],requested,loaded:0,length:cut/1000,kgPerMetre:kg.valueAsNumber,kind:'Гофра'};
     });
     const bundles = corrBundles(groups);
-    const stacks = [0,1].map(side => corrStack(bundles.filter((_,i)=>i%2===side),groups,spec));
+    let stacks;
+    if (container) {
+      const front = corrStack(bundles,groups,spec);
+      const placed = new Set(front.pipes.map(pipe => pipe.bundle));
+      const rear = corrStack(bundles.filter(bundle => !placed.has(bundle)),groups,spec);
+      stacks = [rear,front];
+    } else {
+      stacks = [0,1].map(side => corrStack(bundles.filter((_,i)=>i%2===side),groups,spec));
+    }
     corrViews(...stacks,spec);
     // Use the bounding box of each stack, including gaps between pipes.
     const occupied = stacks.reduce((sum,stack) => sum + cut * stack.width * stack.height / 1e9, 0);
@@ -1916,6 +1926,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       ${container ? `<span><small>После резки · вся партия</small><strong>${formatMetres(requested*cut/1000)} м · обрезки ${formatMetres(requested*(6000-cut)/1000)} м</strong></span>` : ''}
       <span><small>${container ? 'Свободно в рабочем объёме' : 'Свободно между кониками'}</small><strong>${corrFreeVolume}</strong></span>
       ${extraOnTop ? `<span><small>Одиночные трубы сверху</small><strong>${number(extraOnTop)} шт.</strong></span>` : ''}
+      ${container ? `<span><small>Мест в глубине / у дверей</small><strong>${stacks[1].pipes.length} / ${stacks[0].pipes.length}</strong></span>` : ''}
       <span><small>Мест / вложено</small><strong>${places} / ${loaded-places} шт.</strong></span>
       <span><small>Высота у дверей / ${container ? "в глубине" : "у кабины"}</small><strong>${stacks.map(s=>number(s.height)).join(' / ')} мм</strong></span>
       <span><small>Снаружи внутрь · оба участка</small><strong>${Array.from(chains,([key,count])=>count+' × '+key).join(' · ') || '—'}</strong></span>
