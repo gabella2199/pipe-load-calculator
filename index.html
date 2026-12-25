@@ -96,7 +96,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     <div class="group-actions"><button type="button" class="add-coil-group">+ Добавить бухты</button></div>
   </section>
   <section class="corrugated" hidden>
-    <div>Фура · 2 участка по 6 м · между кониками 2 250 мм · высота 2 200 мм</div>
+    <label>Транспорт<select name="corrTransport"><option value="box">Фура</option><option value="container">Контейнер 40 футов</option></select></label>
+    <div class="corr-dimensions"></div>
     <label><input type="checkbox" name="nestCorrugated" checked> Телескопирование</label>
     <div class="corr-sizes"></div>
   </section>
@@ -399,7 +400,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       ${over ? `<strong class="overload" role="alert">Груз на схеме превышает грузоподъёмность на ${number(loaded-max)} кг.</strong>` : ''}`;
   }
   const vehicle = root.querySelector('[name=vehicle]');
-  const vehiclePayloads = {flat:'',box:'19'};
+  const vehiclePayloads = {flat:'',box:'19',container:''};
   let payloadPlatform = vehicle.value;
   payload.value = vehiclePayloads[payloadPlatform];
   payload.addEventListener('input', () => {
@@ -1153,7 +1154,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const combined = cargo.value === 'combined';
     const corrugated = cargo.value === 'corrugated';
     corrSection.hidden = !corrugated;
-    const activePlatform = coils || combined || corrugated ? 'box' : vehicle.value;
+    const activePlatform = corrugated ? corrTransport.value : coils || combined ? 'box' : vehicle.value;
     const enlargePipeView = cargo.value === 'pipes';
     root.classList.toggle('large-pipe-view', enlargePipeView);
     for (const view of views) delete view.dataset.printViewBox;
@@ -1543,7 +1544,7 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     const sheet = document.getElementById('pipe-print');
     const coils = cargo.value === 'coils';
     const combined = cargo.value === 'combined';
-    const platform = coils || combined || cargo.value === 'corrugated' || vehicle.value === 'box' ? 'Фура' : 'Длинномер';
+    const platform = cargo.value === 'corrugated' && corrTransport.value === 'container' ? 'Контейнер 40 футов' : coils || combined || cargo.value === 'corrugated' || vehicle.value === 'box' ? 'Фура' : 'Длинномер';
     const rows = printGroups.map(group => `<tr>
       <td><i class="print-swatch" style="background:${group.color || '#fff'}"></i>Ø${number(group.diameter)} · ${group.kind === 'Гофра' ? 'гофра' : 'SDR '+formatMetres(group.sdr)}${combined ? (group.kind ? ' · бухты' : ' · отрезки') : ''}</td>
       <td>${group.length > 0 ? formatMetres(group.length)+' м' : '—'}</td>
@@ -1552,12 +1553,12 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       <td>${printMass([group],'requested')}</td>
     </tr>`).join('');
     const payloadText = payload.valueAsNumber > 0 ? ' · грузоподъёмность '+formatMetres(payload.valueAsNumber)+' т' : '';
-    sheet.innerHTML = `<h1>Лист загрузки труб</h1><p>${platform} · ${cargo.value === 'corrugated' ? 'гофра · 2 участка по 6 м' : combined ? 'отрезки и бухты ПНД · '+(combinedLayout.value === 'top' ? 'плашмя сверху' : 'на ребре по бокам') : coils ? 'бухты ПНД' : 'отрезки ПНД'}${payloadText}</p>
+    sheet.innerHTML = `<h1>Лист загрузки труб</h1><p>${platform} · ${cargo.value === 'corrugated' ? 'гофра · 2 участка по '+formatMetres(corrSpec().cut/1000)+' м' : combined ? 'отрезки и бухты ПНД · '+(combinedLayout.value === 'top' ? 'плашмя сверху' : 'на ребре по бокам') : coils ? 'бухты ПНД' : 'отрезки ПНД'}${payloadText}</p>
       <table><thead><tr><th>Труба</th><th>${combined ? 'Длина' : coils ? 'Длина в бухте' : 'Длина отрезка'}</th>
         <th>Партия / на схеме, шт.</th><th>Метраж партии</th><th>Масса позиции</th></tr></thead>
         <tbody>${rows}</tbody></table>
       <div class="print-diagrams"><figure><figcaption>Строго сзади</figcaption></figure><figure><figcaption>Под 45°</figcaption></figure></div>
-      <div class="print-totals">${cargo.value === 'corrugated' ? `<span>Свободно между кониками <strong>${corrFreeVolume}</strong></span>` : ''}<span>Масса всей партии <strong>${printMass(printGroups,'requested')}</strong></span>
+      <div class="print-totals">${cargo.value === 'corrugated' ? `<span>Свободный объём <strong>${corrFreeVolume}</strong></span>` : ''}<span>Масса всей партии <strong>${printMass(printGroups,'requested')}</strong></span>
         <span>Масса груза на схеме <strong>${printMass(printGroups,'loaded')}</strong></span></div>`;
     sheet.querySelectorAll('figure').forEach((figure,index) => {
       const printView = views[index].cloneNode(true);
@@ -1698,10 +1699,16 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
   const corrSizes = [500,400,315,250,200,160,110];
   const corrMetres = [0,0,60,120,120,300,0];
   const corrColors = ['#bcaccf','#8ec4b1','#efb663','#82b9e6','#a5d394','#fff','#df98b7'];
+  const corrTransport = corrSection.querySelector('[name=corrTransport]');
+  function corrSpec() {
+    return corrTransport.value === 'container'
+      ? {container:true, length:11900, width:2352, height:2292, cut:5900}
+      : {container:false, length:13600, width:2250, height:2200, cut:6000};
+  }
   const corrList = corrSection.querySelector('.corr-sizes');
   corrList.innerHTML = corrSizes.map((diameter,i) => `<div>
     <b><i style="background:${corrColors[i]}"></i> Ø${diameter}</b>
-    <label>Метраж, м<input type="number" min="0" step="6" value="${corrMetres[i]}"></label>
+    <label>До резки, м<input type="number" min="0" step="6" value="${corrMetres[i]}"></label>
     <small></small>
     <label>кг/м<input type="number" min="0" step="any" placeholder="—"></label>
   </div>`).join('');
@@ -1730,19 +1737,19 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     return bundles;
   }
 
-  function corrStack(bundles,groups) {
+  function corrStack(bundles,groups,{width,height}) {
     const stack = {pipes:[],height:0,width:0};
-    let span = 2250;
+    let span = width;
     for (const group of groups) {
       const batch = bundles.filter(bundle => bundle[0] === group);
       const d = group.diameter;
-      while (batch.length && stack.height+d <= 2200) {
-        const capacity = Math.min(Math.floor(2250/d), Math.round(span/d));
+      while (batch.length && stack.height+d <= height) {
+        const capacity = Math.min(Math.floor(width/d), Math.round(span/d));
         const count = Math.ceil(batch.length/Math.ceil(batch.length/capacity));
         span = count*d;
         stack.width = Math.max(stack.width,span);
         batch.splice(0,count).forEach((bundle,i) => {
-          stack.pipes.push({bundle,x:1125-span/2+(i+.5)*d,y:stack.height+d/2});
+          stack.pipes.push({bundle,x:width/2-span/2+(i+.5)*d,y:stack.height+d/2});
           bundle.forEach(pipe => pipe.loaded++);
         });
         stack.height += d;
@@ -1760,26 +1767,33 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
     }).join('')).join('');
   }
 
-  function corrViews(rear,front) {
+  function corrViews(rear,front,{width,height,length,cut,container}) {
+    const metres = formatMetres(cut/1000);
+    const start = length-2*cut;
     const label = (x,y,value) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="12" fill="#222">${value}</text>`;
-    const back = (x,y) => [95+x*.08,197-y*.08];
+    const back = (x,y) => [185+(x-width/2)*(container ? .073 : .08),197-y*(container ? .073 : .08)];
     const identical = rear.pipes.length === front.pipes.length && rear.pipes.every((pipe,i) =>
       pipe.bundle.length === front.pipes[i].bundle.length && pipe.bundle.every((g,j)=>g === front.pipes[i].bundle[j]));
     views[0].setAttribute('viewBox','0 0 370 250');
-    views[0].innerHTML = rearWheels(back,2250) +
-      polygon([back(0,0),back(2250,0),back(2250,-100),back(0,-100)],'#ccc') +
-      [0,2250].map(x=>`<path d="M${back(x,0)} L${back(x,2200)}" stroke="#333" stroke-width="5"/>`).join('') +
-      corrEnds(rear,back,.08) + label(185,16,identical ? 'Оба участка одинаковы' : 'У дверей') +
-      label(185,242,`2 250 мм · ${rear.pipes.length} мест`);
-    const project = (x,y,z=0) => [24+x*.056+z*.015,224-y*.056-z*.011];
-    let shapes = polygon([project(0,0),project(2250,0),project(2250,0,13600),project(0,0,13600)],'#ddd');
-    for (const z of [0,1600,7600,13600]) shapes += line(project(0,0,z),project(2250,0,z));
-    for (const x of [0,2250]) {
-      for (const z of [0,4500,9100,13600]) {
-        shapes += `<path d="M${project(x,0,z)} L${project(x,2200,z)}" stroke="#555" stroke-width="3"/>`;
+    views[0].innerHTML = (container ? "" : rearWheels(back,width)) +
+      polygon([back(0,0),back(width,0),back(width,-100),back(0,-100)],'#ccc') +
+      [0,width].map(x=>`<path d="M${back(x,0)} L${back(x,height)}" stroke="#333" stroke-width="5"/>`).join('') +
+      corrEnds(rear,back,container ? .073 : .08) + label(185,16,identical ? 'Оба участка одинаковы' : 'У дверей') +
+      label(185,242,`${number(width)} мм · ${rear.pipes.length} мест`);
+    const project = (x,y,z=0) => [24+x*.056+z*.015,224-y*.056-z*(container ? .007 : .011)];
+    let shapes = polygon([project(0,0),project(width,0),project(width,0,length),project(0,0,length)],'#ddd');
+    for (const z of [0,start,start+cut,length]) shapes += line(project(0,0,z),project(width,0,z));
+    if (container) {
+      shapes += polygon([project(0,0),project(0,height),project(0,height,length),project(0,0,length)],'#eee');
+      shapes += polygon([project(0,0,length),project(0,height,length),project(width,height,length),project(width,0,length)],'#ddd');
+      views[0].innerHTML += line(back(0,height),back(width,height));
+    }
+    for (const x of [0,width]) {
+      for (const z of container ? [0,length] : [0,4500,9100,length]) {
+        shapes += `<path d="M${project(x,0,z)} L${project(x,height,z)}" stroke="#555" stroke-width="3"/>`;
       }
     }
-    for (const [stack,z] of [[front,7600],[rear,1600]]) {
+    for (const [stack,z] of [[front,start+cut],[rear,start]]) {
       const point = (x,y) => project(x,y,z);
       for (const {bundle,x,y} of stack.pipes) {
         const outer = bundle[0];
@@ -1788,8 +1802,8 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
         const shoulder = z + 300;
         const body = radius * .89;
         shapes += polygon([
-          project(x,y-body,shoulder),project(x,y-body,z+6000),
-          project(x,y+body,z+6000),project(x,y+body,shoulder)
+          project(x,y-body,shoulder),project(x,y-body,z+cut),
+          project(x,y+body,z+cut),project(x,y+body,shoulder)
         ],outer.color);
         shapes += polygon([
           point(x,y-radius),project(x,y-radius,shoulder),
@@ -1800,24 +1814,30 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       shapes += corrEnds(stack,point,.056);
     }
     views[1].setAttribute('viewBox','0 0 370 250');
-    views[1].innerHTML = shapes + label(120,243,`У дверей · 6 м · ${rear.pipes.length} мест`) +
-      label(99,48,`У кабины · 6 м · ${front.pipes.length} мест`);
+    views[1].innerHTML = shapes + label(106,243,`У дверей · ${metres} м · ${rear.pipes.length} мест`) +
+      label(85,container ? 27 : 38,`${container ? "В глубине" : "У кабины"} · ${metres} м · ${front.pipes.length} мест`);
   }
 
   let corrFreeVolume = '';
   function drawCorrugated() {
+    const spec = corrSpec();
+    const {width,height,length,cut,container} = spec;
+    root.querySelector('header span').textContent = 'Гофра · отрезки по '+formatMetres(cut/1000)+' м';
+    corrSection.querySelector('.corr-dimensions').textContent = container
+      ? 'Рабочая длина 11,9 м · 2 × 5,9 м · запас 10 см у дверей · ширина 2 352 мм · высота проёма 2 292 мм'
+      : '2 участка по 6 м · между кониками 2 250 мм · высота 2 200 мм';
     const groups = Array.from(corrList.children,(row,i) => {
       const [metres,kg] = row.querySelectorAll('input');
       const requested = Math.ceil(Math.max(0,metres.valueAsNumber || 0)/6);
       row.querySelector('small').textContent = number(requested)+' шт.';
-      return {diameter:corrSizes[i],color:corrColors[i],requested,loaded:0,length:6,kgPerMetre:kg.valueAsNumber,kind:'Гофра'};
+      return {diameter:corrSizes[i],color:corrColors[i],requested,loaded:0,length:cut/1000,kgPerMetre:kg.valueAsNumber,kind:'Гофра'};
     });
     const bundles = corrBundles(groups);
-    const stacks = [0,1].map(side => corrStack(bundles.filter((_,i)=>i%2===side),groups));
-    corrViews(...stacks);
+    const stacks = [0,1].map(side => corrStack(bundles.filter((_,i)=>i%2===side),groups,spec));
+    corrViews(...stacks,spec);
     // Use the bounding box of each stack, including gaps between pipes.
-    const occupied = stacks.reduce((sum,stack) => sum + 6 * stack.width * stack.height / 1e6, 0);
-    const available = 13.6 * 2.25 * 2.2 - occupied;
+    const occupied = stacks.reduce((sum,stack) => sum + cut * stack.width * stack.height / 1e9, 0);
+    const available = length * width * height / 1e9 - occupied;
     corrFreeVolume = '≈ ' + available.toLocaleString('ru-RU',{maximumFractionDigits:1}) + ' м³';
     const requested = groups.reduce((sum,g)=>sum+g.requested,0);
     const loaded = groups.reduce((sum,g)=>sum+g.loaded,0);
@@ -1828,16 +1848,17 @@ main { max-width: 1100px; padding: clamp(10px, 4vw, 36px); margin: auto; }
       chains.set(key,(chains.get(key) || 0)+1);
     }
     const lines = groups.filter(g=>g.requested).map(g=>`<span><small>Ø${g.diameter}</small>
-      <strong>${number(g.loaded)} из ${number(g.requested)} шт.</strong></span>`).join('');
+      <strong>${number(g.loaded)} из ${number(g.requested)} шт.${container ? ' · '+formatMetres(g.loaded*cut/1000)+' м' : ''}</strong></span>`).join('');
     const excess = groups.filter(g=>g.requested>g.loaded).map(g=>'Ø'+g.diameter+' — '+number(g.requested-g.loaded)+' шт.');
-    results.innerHTML = `<span><small>На схеме</small><strong>${number(loaded)} из ${number(requested)} шт. · ${number(loaded*6)} м</strong></span>
-      <span><small>Свободно между кониками</small><strong>${corrFreeVolume}</strong></span>
+    results.innerHTML = `<span><small>На схеме</small><strong>${number(loaded)} из ${number(requested)} шт. · ${formatMetres(loaded*cut/1000)} м</strong></span>
+      ${container ? `<span><small>После резки · вся партия</small><strong>${formatMetres(requested*cut/1000)} м · обрезки ${formatMetres(requested*(6000-cut)/1000)} м</strong></span>` : ''}
+      <span><small>${container ? 'Свободно в рабочем объёме' : 'Свободно между кониками'}</small><strong>${corrFreeVolume}</strong></span>
       <span><small>Мест / вложено</small><strong>${places} / ${loaded-places} шт.</strong></span>
-      <span><small>Высота у дверей / у кабины</small><strong>${stacks.map(s=>number(s.height)).join(' / ')} мм</strong></span>
+      <span><small>Высота у дверей / ${container ? "в глубине" : "у кабины"}</small><strong>${stacks.map(s=>number(s.height)).join(' / ')} мм</strong></span>
       <span><small>Снаружи внутрь · оба участка</small><strong>${Array.from(chains,([key,count])=>count+' × '+key).join(' · ') || '—'}</strong></span>
       ${lines}${massSummary(groups.filter(g=>g.requested))}
       ${excess.length ? `<strong class="overload" role="alert">Лишних труб — ${number(requested-loaded)} шт. (${excess.join(', ')})</strong>` : ''}
-      <small>Свободный объём в габаритах 13,6 × 2,25 × 2,2 м за вычетом штабелей. Расчёт по номинальным диаметрам. Раструбы показаны условно, их размеры в расчёте не учтены. Для проверки массы укажите кг/м.</small>`;
+      <small>Свободный объём в габаритах ${[length,width,height].map(d=>formatMetres(d/1000)).join(" × ")} м за вычетом штабелей. Расчёт по номинальным диаметрам. Раструбы показаны условно, их размеры в расчёте не учтены. Для проверки массы укажите кг/м.</small>`;
   }
 
   root.addEventListener('change', draw);
